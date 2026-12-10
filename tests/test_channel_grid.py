@@ -254,7 +254,7 @@ def test_render_channel_controls_smoke(imgui_ctx, n_channels, with_grids):
     _assert_valid_render_channel_controls_result(result, n_channels)
     assert result[2] == -1  # hovered_ch: nothing hoverable while closed
 
-    # Open: flip `show_grid` (as the `[Edit…]` button would) and render
+    # Open: flip `show_grid` (as the rail's channel button would) and render
     # again — the floating grid window now draws too.
     _grid_ui[stream_name].show_grid = True
     imgui.new_frame()
@@ -296,7 +296,7 @@ def _draw_nested_grid_frame(
     imgui.set_next_window_pos(imgui.ImVec2(220, 180), imgui.Cond_.always)
     imgui.set_next_window_size(imgui.ImVec2(300, 300), imgui.Cond_.always)
     imgui.begin(f"popup##{stream_id}")
-    hovered = render_grid(stream_id, 0, grid, enabled, None, ui, cell, -1)
+    hovered = render_grid(stream_id, 0, grid, enabled, ui, cell, -1)
     rect_min = imgui.get_item_rect_min()
     rect_max = imgui.get_item_rect_max()
     imgui.end()
@@ -378,6 +378,57 @@ def test_grid_drag_rectangle_works_when_nested_inside_another_window(imgui_ctx):
     _draw_nested_grid_frame(grid, enabled, ui, cell, stream_id)
     _finalize_drag(ui, enabled)
     assert enabled == {0, 1, 3, 4}
+
+
+def _window_frames(name, stream, v, n_channels, frames=1):
+    _grid_ui.setdefault(name, _GridUIState()).show_grid = True
+    for _ in range(frames):
+        imgui.new_frame()
+        imgui.begin(f"test##{name}")
+        render_channel_controls(name, stream, v, n_channels)
+        imgui.end()
+        imgui.render()
+
+
+@pytest.mark.parametrize("n_grids", [1, 9])
+def test_channels_window_scrolls_when_the_arrays_would_not_fit(imgui_ctx, monkeypatch, n_grids):
+    """One 64-channel array fits; nine scroll in a list under half the screen, with a minimap."""
+    from myogestic.widgets.signals import _controls
+
+    n_channels = 64 * n_grids
+    grids = [
+        ChannelGrid(f"IN{g + 1}", auto_shape(list(range(64 * g, 64 * (g + 1)))))
+        for g in range(n_grids)
+    ]
+    stream = _FakeStream(StreamInfo(n_channels=n_channels, fs=1000.0, channel_grids=grids))
+    v = ViewerState(channels=set(range(n_channels)), channels_initialized=True)
+    thumbs = []
+    real = imgui.invisible_button
+    monkeypatch.setattr(
+        imgui,
+        "invisible_button",
+        lambda label, size, *a: (
+            (thumbs.append(label) if "_mini_" in label else None) or real(label, size, *a)
+        ),
+    )
+    heights = []
+    real_end = imgui.end_child
+    monkeypatch.setattr(
+        imgui, "end_child", lambda: (heights.append(imgui.get_window_size().y), real_end())
+    )
+    name = f"fit_{n_grids}"
+    _window_frames(name, stream, v, n_channels, frames=3)
+    assert 0 < heights[-1] <= imgui.get_io().display_size.y / 2
+    ui = _controls._grid_ui[name]
+    assert len(set(thumbs)) == (n_grids if n_grids > 1 else 0)
+
+    if n_grids > 1:
+        # The minimap scrolls the list to the array it was clicked for.
+        ui.jump = 4
+        _window_frames(name, stream, v, n_channels, frames=2)
+        assert ui.scroll_y == pytest.approx(ui.starts[4])
+        assert _controls._top_array(ui) == 4
+    _controls._grid_ui.pop(name, None)
 
 
 # --- channel_scope: a viewer's hard restriction -----------------------------------

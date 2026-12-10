@@ -52,6 +52,7 @@ from myogestic._theme import mono_font
 from myogestic.outputs.filters import OneEuroFilter, VectorFilter, make_filter
 from myogestic.widgets.common import (
     _truncate_to_width,
+    begin_popover,
     mono_text,
     muted,
     panel_header_button,
@@ -552,7 +553,7 @@ class PostProcessor(FilterProcessor):
             self._render_combo()
             spec = self._by_key[self._selected]
         imgui.set_next_window_size(imgui.ImVec2(ui_px(340), 0))
-        if imgui.begin_popup("settings"):
+        if begin_popover("settings"):
             if panel_header_button(
                 spec.name,
                 fa.ICON_FA_WAVE_SQUARE,

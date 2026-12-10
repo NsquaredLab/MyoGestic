@@ -21,8 +21,9 @@ What to try:
     * Watch the arrays: their amplitudes differ by design, and the shared scale
       is what makes that visible. Comment out `vrange=` to see them all light
       up identically.
-    * Use the detail viewer's `[Edit...]` grid to pick which electrodes to
-      trace; with several grids it tiles them near-square.
+    * Click the detail viewer's channel button to pick which electrodes to
+      trace. The five arrays scroll in one list; the minimap beside it jumps
+      to an array.
 """
 
 import time

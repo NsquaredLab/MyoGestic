@@ -319,10 +319,8 @@ def test_signal_viewer_fits_small_tile(width, state, monkeypatch, imgui_frame):
         imgui_frame(draw)
     assert all(right <= clip + 1 for _, right, clip in bounds), bounds
     if state == "connected":
-        for control in ("pause", "df", "channels", "display", "chrome"):
+        for control in ("pause", "df", "scale", "channels", "display"):
             assert any(label.endswith(f"##emg_{control}") for label in labels), labels
-        assert any(label.startswith("Auto") for label in labels)
-        assert any(label.startswith("Manual") for label in labels)
     else:
         assert any(label.endswith("##emg_reconnect") for label in labels)
         assert any("connect" in label.lower() or "source" in label.lower() for label in labels)

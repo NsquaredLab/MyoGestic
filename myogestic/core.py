@@ -316,7 +316,7 @@ class App:
     modify those lists directly.
 
     On desktop, ImGui multi-viewport is on by default. Floating windows, including
-    the signal viewer's channel-grid ``Edit…`` window, use native OS windows with
+    the signal viewer's popped-out channel grid, use native OS windows with
     square corners and opaque backgrounds. Browser mode skips multi-viewport
     because it has no backend for extra OS windows.
 

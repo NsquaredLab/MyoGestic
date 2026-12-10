@@ -10,7 +10,7 @@ Two parameters make that work, and both matter:
   so four viewers on ``"emg"`` keep separate channels, filter and pause.
   Without it they would all resolve to one state and render identically.
 * ``channel_scope`` — the hard restriction: the columns a panel may *ever*
-  show. All / None / Invert, the ``N/total`` count, the ``[Edit...]`` grid and
+  show. All / None / Invert, the ``N/total`` count, the channel grid and
   shift-click ranges all stay inside that panel's array.
 
 Run with:
@@ -20,13 +20,13 @@ What to try:
     * Hit **All** in one tile: it selects that array's 64 channels, and the
       count reads ``64/64`` — not the stream's 256. (``initial_channels`` alone
       could not do this: it only seeds the opening selection.)
-    * Expand a tile's controls, then open **Channels** and **Edit...**: only
-      that array's grid is listed. Click a cell, drag a rectangle, or shift-click
+    * Click a tile's channel button in its side rail: only that array's grid
+      is listed. Click a cell, drag a rectangle, or shift-click
       to select a contiguous range; the plot only processes enabled channels.
-    * Press the header's toggle to collapse a tile's chrome down to the plot.
+    * Hover a trace to name it and its electrode position.
     * Compare amplitudes across tiles: all start on the same manual range,
-      so a quiet array stays visibly quieter. Keep that common range when
-      adjusting Scale, or see `electrode_overview.py` for the spatial view.
+      so a quiet array stays visibly quieter. Keep each tile's range locked,
+      or see `electrode_overview.py` for the spatial view.
 """
 
 import time
@@ -111,10 +111,9 @@ viewers = [
     SignalViewer(
         "emg",
         widget_id=f"emg:grid{i}",
-        title=f"IN{i + 1} - {CHANNELS_PER_GRID} ch",
+        title=f"IN{i + 1}",
         channel_scope=_grid_columns(i),
         initial_channels=_grid_columns(i),
-        show_controls=False,
         window_s=WINDOW_S,
         scale_mode="manual",
         y_range=Y_RANGE,
