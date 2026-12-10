@@ -26,7 +26,7 @@ the card. A state row, a control row and the forward action give it its structur
 | Removal | `destructive_button` | Quiet at rest, red on hover or press. Never make a removal button permanently red. Use `TRASH` for the whole item and `XMARK` for an entry inside it, with a tooltip naming what will be removed. |
 | Sticky on/off | `push_selected()` / `pop_selected()` around a chip button | Use chips instead of checkboxes or solid `PALETTE` fills. Capture the selected state before the button can change it, so the push and pop stay paired. Use `segmented()` for a visible one-of-N choice. |
 | Lists | `mono_text`, `imgui.small_button`, and reserved action space | Compact one-line rows, approximately `ui_px(26)` high with room for the current font and padding. Keep values and times mono and right-aligned. Ellipsize names and details instead of wrapping; expose the full clipped text on hover. |
-| Rare settings | An icon-only `imgui.small_button`, then `imgui.open_popup` / `imgui.begin_popup` / `imgui.end_popup` | Put rarely touched settings in a popover opened by a `SLIDERS` icon with a Settings tooltip. Keep the current setting or summary visible on the card. |
+| Rare settings | An icon-only `imgui.small_button`, then `imgui.open_popup` / `begin_popover` / `imgui.end_popup` | Put rarely touched settings in a popover opened by a `SLIDERS` icon with a Settings tooltip. Keep the current setting or summary visible on the card. `begin_popover` keeps the popover inside the app window whenever it fits, where it stays rounded: a bare `imgui.begin_popup` that reaches past the window edge becomes a square OS window. One bigger than the app window still goes out as an OS window, rather than being clipped. |
 | Fields | `imgui.text_colored(muted(), caption)` above each control, arranged with `imgui.begin_table` | Use captions above controls in a two-column grid, with mono values beside slider captions. Fall back to one column when the controls no longer fit, including narrow cells around 320 px. Do not use `label_column` for this layout. |
 | Empty state | Plain words with `imgui.text_wrapped` and `muted()` for supporting text | Centre a short explanation in an empty panel and give the next step: The hand is not running / Launch it, then refresh to load its movements. Avoid a bare (no data) when an action can help. |
 | Locked state | `imgui.begin_disabled` / `imgui.end_disabled`, followed by a visible caption | Dim the unavailable controls and explain how to unlock them outside the disabled block: Stop the recording to add or remove streams. A tooltip alone is not enough. |
@@ -112,18 +112,23 @@ in both themes for readable action labels. Hover and press gently lighten the fi
 Use it full-width for the one forward action (Train, Start predicting, Start session).
 
 The selected cue is a *tint*. Do not use a solid fill. It should read as selection. A solid fill
-looks like a button caught mid-press. Any control with a sticky on/off state uses it. The channel grid's
-`Edit…`, the Manual scale-mode button, and the panel chrome toggle all do.
+looks like a button caught mid-press. Any control with a sticky on/off state uses it. The signal
+viewer's channel button (while its window is open) and its range lock both do. A selected grid cell is the
+one exception to the accent: it is a tint of its trace's `PALETTE` colour, because the cell *is*
+that series, and the colour finds its lane in the plot.
 
-Inline actions that sit in a row of pills (`All` / `None` / `Invert` / `Edit…`) use
+Inline actions that sit in a row of pills (`All` / `None` / `Invert`) use
 `imgui.small_button`. A full-height `button` sits out of line with them.
+
+A floating window closes with `close_control`, where the platform puts it: macOS's red dot
+before the title, an ✕ at the right end of the top row on Windows and Linux.
 
 ## Icons
 
 One glyph per meaning. The glyph shows what clicking will do. Do not use it to show the current
 state. A toggle therefore swaps its icon. Transport uses `PLAY`↔`PAUSE`,
-log autoscroll uses `ANGLES_DOWN`↔`ARROW_DOWN`, pop-out uses the expand↔collapse arrows,
-and panel chrome uses `ANGLES_UP`↔`ANGLES_DOWN`. A button
+log autoscroll uses `ANGLES_DOWN`↔`ARROW_DOWN`, the range lock uses `LOCK`↔`LOCK_OPEN`, and
+pop-out uses the expand↔collapse arrows. A button
 whose icon never changes reads as a one-shot action.
 
 Reuse these established meanings. Avoid near-synonyms.
@@ -198,7 +203,7 @@ Connect action; reserve `DANGER` for a connection that actually failed.
 
 ## Plots
 
-`SignalViewer` keeps transport, View and Scale on its title row; Channels and Display popups hold the detailed controls, leaving only sample rate and frame rate below the plot.
+`SignalViewer` gives the plot the whole tile but a narrow rail on its right, which holds the title, the sample rate and icon buttons for transport, View, the range lock, Channels and Display. Nothing sits below the plot.
 
 Call `ensure_implot_style()` at the top of any plot widget. Plots then read as part of the app.
 There is no chart border because the surface tone frames them. The plot background is transparent
@@ -228,11 +233,13 @@ Two different affordances, two different jobs; don't substitute one for the othe
 
 - Pop out (`popout_panel`): the panel becomes its own dockable, tearable window. For a panel
   the user wants *bigger*, or on another monitor.
-- Collapse chrome (`SignalViewer(show_controls=…)` and its `ANGLES_UP`↔`ANGLES_DOWN` header
-  toggle): controls, channel bar and footer fold away, leaving the plot and its title. A panel
-  that loses its name is one you cannot identify at a glance, and the toggle needs a place
-  to stay. For a panel whose cell is *fixed*, a tile in a `Grid`, where the chrome costs more
-  than it gives. Dropping the title too is `show_title=False`, which takes the whole header row.
+- Side rail (`SignalViewer`): a plot whose content is stacked lanes needs height more than
+  width, so its title, sample rate and controls sit in a narrow fixed-width rail on its right,
+  each control an icon button with its value captioned underneath. Lane names and the time span
+  are drawn over the trace instead of beside it. The rail's width comes from a template, never
+  from a live value, or the plot's edge would move every frame. `show_controls=False` leaves the
+  rail only the title, for a tile to watch rather than adjust; adding `show_title=False` drops
+  the rail.
 
 Panel placement is always [`Grid`](grid-layout.md) with `Px`/`Fr` tracks. Widgets lay out their
 controls within the cell they receive; they do not position themselves in the app.

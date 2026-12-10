@@ -22,6 +22,7 @@ from myogestic.widgets.common import (
     PALETTE,
     SUCCESS,
     WARNING,
+    begin_popover,
     ensure_implot_style,
     fit_text,
     mono_text,
@@ -164,7 +165,7 @@ class RawSignalViewer:
         imgui.set_next_window_size_constraints(
             imgui.ImVec2(popup_width, 0), imgui.ImVec2(popup_width, ui_px(320))
         )
-        if imgui.begin_popup("channels"):
+        if begin_popover("channels"):
             plot_legend(series, selected=r.channels)
             imgui.end_popup()
         if n_samples == 0:

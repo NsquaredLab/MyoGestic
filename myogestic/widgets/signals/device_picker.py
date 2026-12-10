@@ -29,6 +29,7 @@ from myogestic.widgets.common import (
     DANGER,
     IDLE,
     SUCCESS,
+    begin_popover,
     format_age,
     label_column,
     mono_text,
@@ -774,7 +775,7 @@ class DevicePicker:
         """
         if anchor is not None:
             imgui.set_next_window_pos(anchor, imgui.Cond_.always, imgui.ImVec2(1.0, 0.0))
-        if not imgui.begin_popup(_HINT_POPUP):
+        if not begin_popover(_HINT_POPUP):
             return
         try:
             imgui.text_colored(muted(), dev.label.upper())

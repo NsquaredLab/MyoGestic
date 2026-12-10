@@ -17,6 +17,7 @@ from myogestic.widgets.common import (
     IDLE,
     SUCCESS,
     WARNING,
+    begin_popover,
     format_age,
     mono_text,
     muted,
@@ -189,7 +190,7 @@ class StreamPanel:
         if not imgui.is_popup_open(popup):
             return
         imgui.set_next_window_size(imgui.ImVec2(width, 0))
-        if not imgui.begin_popup(popup):
+        if not begin_popover(popup):
             return
         try:
             scan = _scans.setdefault(name, _ScanState())

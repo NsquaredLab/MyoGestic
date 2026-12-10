@@ -889,35 +889,15 @@ def test_the_toolbar_leaves_the_id_stack_balanced(implot_frame):
     implot_frame(draw)
 
 
-def test_a_collapsed_viewer_gives_the_footer_row_back_to_the_plot(imgui_frame):
-    """Hiding the chrome must hand its space to the plot, not leave a dead strip.
-
-    The footer row — fps, sample rate, buffer fill — is the only thing an
-    auto-sized plot reserves for. It used to be a hardcoded 25 px subtracted
-    whether or not the footer was drawn, so collapsing made the read-out vanish
-    without the plot growing into the gap.
-    """
+def test_an_auto_sized_plot_reserves_nothing_below_itself(imgui_frame):
+    """No footer row: the plot runs to the bottom, and an explicit height is honoured."""
     from imgui_bundle import imgui
 
     from myogestic.widgets.signals._plot import resolve_plot_height
 
     def check() -> None:
-        expanded = resolve_plot_height(-1, show_controls=True)
-        collapsed = resolve_plot_height(-1, show_controls=False)
-        reclaimed = collapsed - expanded
-        assert reclaimed > 0, "collapsing gained the plot nothing"
-        assert reclaimed == pytest.approx(imgui.get_text_line_height_with_spacing())
-
-    imgui_frame(check)
-
-
-def test_an_explicit_plot_height_is_honoured_either_way(imgui_frame):
-    """`RawSignalViewer` passes a fixed height; the footer must not eat into it."""
-    from myogestic.widgets.signals._plot import resolve_plot_height
-
-    def check() -> None:
-        assert resolve_plot_height(300.0, show_controls=True) == 300.0
-        assert resolve_plot_height(300.0, show_controls=False) == 300.0
+        assert resolve_plot_height(-1) == imgui.get_content_region_avail().y
+        assert resolve_plot_height(300.0) == 300.0
 
     imgui_frame(check)
 
@@ -1058,11 +1038,8 @@ def test_the_stream_picker_appears_only_when_there_is_another_stream_to_reach(
     _, alone = _header_frame(implot_frame, monkeypatch, ["emg"], widget_id="thdr_alone")
     _, pair = _header_frame(implot_frame, monkeypatch, ["emg", "target"], widget_id="thdr_pair")
 
-    assert not [b for b in alone if b.endswith("_sel")], alone
-    assert len(alone) == 1, f"the chrome toggle is the whole detached header: {alone}"
-    assert [b for b in pair if b.endswith("_sel")], pair
-    assert [b for b in pair if b.endswith("_chrome")], pair
-    assert len(pair) == 2, f"the picker must accompany the toggle: {pair}"
+    assert alone == [], f"a detached header is the title alone: {alone}"
+    assert pair == ["##thdr_pair_sel"], pair
 
 
 def test_stream_picker_selects_another_stream_and_can_return(implot_frame, monkeypatch):
@@ -1213,7 +1190,7 @@ def test_clicking_one_to_one_leaves_the_style_stack_balanced(implot_frame, start
     stream = Stream("emg", source=SyntheticSource(n_channels=8, fs=2000.0), window_ms=500)
     assert stream.reconnect()
     ctx.streams["emg"] = stream
-    v = ViewerState(one_to_one=start_on, window=0.5)
+    v = ViewerState(one_to_one=start_on, window=0.5, display_more=True, display_open=True)
 
     real = imgui.small_button
     imgui.small_button = lambda label, *a, **k: (
@@ -1223,8 +1200,7 @@ def test_clicking_one_to_one_leaves_the_style_stack_balanced(implot_frame, start
 
         def inner() -> None:
             imgui.begin_child("cell", imgui.ImVec2(900, 400))
-            imgui.open_popup("emg_display_popup")
-            _controls.render_display_popup("emg", stream, v, None, set(range(8)), False)
+            _controls.render_display_window("emg", stream, v, None, set(range(8)), False)
             imgui.end_child()
 
         implot_frame(inner)  # an unbalanced push or pop raises here

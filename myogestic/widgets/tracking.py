@@ -27,6 +27,7 @@ from myogestic.widgets.common import (
     PALETTE,
     SUCCESS,
     WARNING,
+    begin_popover,
     ensure_implot_style,
     hairline,
     mono_font,
@@ -723,7 +724,7 @@ class TrackingTask:
                 imgui.open_popup("##tt_target_settings")
             _action_tooltip("", "Target settings")
         imgui.set_next_window_size(imgui.ImVec2(popup_width, 0))
-        if imgui.begin_popup("##tt_target_settings"):
+        if begin_popover("##tt_target_settings"):
             try:
                 imgui.begin_disabled(self._started is not None)
                 self._settings_ui()

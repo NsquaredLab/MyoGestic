@@ -20,17 +20,13 @@ from typing import TYPE_CHECKING
 
 from imgui_bundle import imgui
 
-from myogestic.widgets.common import muted
 from myogestic.widgets.signals._channel_grid import resolve_scope
 from myogestic.widgets.signals._controls import (
     render_channel_controls,
     render_controls,
-    render_display_popup,
+    render_display_window,
 )
-from myogestic.widgets.signals._plot import (
-    render_plot,
-    robust_channel_ranges,
-)
+from myogestic.widgets.signals._plot import render_plot
 from myogestic.widgets.signals._scan import _disconnected_ui
 from myogestic.widgets.signals._state import (
     build_signal_frame,
@@ -46,9 +42,13 @@ class SignalViewer:
     """Real-time multi-channel signal viewer.
 
     Construct once with the stable config, then call [`ui`][] with the
-    live ``ctx`` each frame. Includes decimation, pause, auto/manual Y
-    scale, visual-only display filters, channel toggles, stats, stream
-    retargeting, and label markers.
+    live ``ctx`` each frame. Includes decimation, pause, a lockable Y
+    range, visual-only display filters, a spatial channel picker, stats,
+    stream retargeting, and label markers. Hovering a trace names it.
+
+    The plot takes the whole tile but a narrow rail on its right, which holds
+    the title, the sample rate and the controls. Lane names and the time span
+    are drawn over the trace rather than beside it.
 
     Parameters
     ----------
@@ -68,7 +68,7 @@ class SignalViewer:
     channel_scope
         The columns this viewer may **ever** show — a hard restriction, unlike
         ``initial_channels`` (which only seeds the opening selection). All /
-        None / Invert, the ``N/total`` count, the ``[Edit…]`` grid and
+        None / Invert, the ``N/total`` count, the channel grid and
         shift-click ranges are all bounded by it, so a per-electrode-grid panel
         stays its own array however the user clicks. ``None`` (default) is
         unrestricted; an explicit scope that matches no valid column renders
@@ -78,8 +78,9 @@ class SignalViewer:
         selection: a 64-channel scope opens on its first 16 unless you pass
         ``initial_channels`` too.
     title
-        Panel header text. Defaults to ``"SIGNAL · <stream>"`` — set it per
-        panel when several viewers share a stream, or every tile reads alike.
+        The name at the top of the rail. Defaults to the stream's name. Set it
+        per panel when several viewers share a stream, or every tile reads alike,
+        and keep it short: the rail truncates it, and its tooltip has the whole.
     show_connect
         Offer a Connect button in the empty state while the stream is detached.
         Turn it **off** in an app where another widget owns connecting — a
@@ -97,31 +98,23 @@ class SignalViewer:
         Set it when the network carries many outlets of other kinds — a Virtual
         Hand link publishes one per control — so stepping does not wade through them.
     show_controls
-        Whether the panel's chrome — toolbar, popups and footer —
-        starts expanded (default ``True``). The header's ``⌃⌃`` button toggles it
-        at runtime and becomes ``⌄⌄`` to unfold it; the title and the toggle stay
-        put either way, so a collapsed panel is still identifiable and there is
-        always a way back. Pass ``False`` for small tiled panels that should be
-        nearly all plot. Dropping the title itself is ``show_title``'s job.
+        Whether the rail carries the controls (default ``True``). ``False`` leaves
+        it with only the title and the sample rate: a tile to watch, not to adjust.
+        Fixed for the viewer's life; nothing in the panel toggles it.
     show_title
-        Whether to draw the header row at all (default ``True``). Pass ``False``
-        inside a tab or a titled container that already names the panel — a
-        `panel_header` under a tab label is the title twice, and the row it
-        costs is pure padding. Orthogonal to ``show_controls``, which folds the
-        header controls and footer: ``show_title=False, show_controls=True`` is
-        an untitled viewer with its full toolbar, popups and footer.
-        Note the ``⌃⌃`` collapse toggle lives in that header and goes with it, so
-        with no title the chrome is fixed at whatever ``show_controls`` was
-        constructed with — intended for a tab, where the chrome is a layout
-        decision rather than something the user folds away.
+        Whether the rail starts with the title and the sample rate (default
+        ``True``). Pass ``False`` inside a tab or a titled container that already
+        names the panel. With ``show_controls=False`` too there is no rail at all
+        and the plot takes the whole tile. A detached stream's empty state puts
+        the title in a row above it instead.
     n_pixels
         Optional hard cap on the points drawn per channel. ``None`` (default)
         means no cap — draw density tracks the plot width via the runtime
         "Detail" slider, which is the normal control. Set it only to force a
         ceiling (e.g. a slow machine with very high channel counts).
     scale_mode
-        ``"auto"`` for ImPlot fitting, ``"manual"`` for the user-set
-        ``y_range``.
+        ``"auto"`` to follow the signal, ``"manual"`` to open locked on
+        ``y_range``. The toolbar's lock button switches between them.
     window_s
         The *initial* display window in seconds — the user can still drag
         the slider afterwards. Defaults to 5 s. The stream's ``buffer_ms``
@@ -222,7 +215,7 @@ class SignalViewer:
             if connected
             else set()
         )
-        render_controls(
+        rail = render_controls(
             ctx,
             wid,
             active_stream,
@@ -249,7 +242,7 @@ class SignalViewer:
         if not scope:
             imgui.text_disabled(f"{active_stream}: no channels in scope (stream has {n_channels})")
             if v.show_controls:
-                render_display_popup(wid, stream, v, None, enabled, self._show_diagnostics)
+                render_display_window(wid, stream, v, None, enabled, self._show_diagnostics)
             return
 
         hovered_ch = -1
@@ -259,9 +252,9 @@ class SignalViewer:
 
         frame = build_signal_frame(stream, v, enabled)
         if frame is None:
-            imgui.text_disabled(f"{active_stream}: no data")
+            imgui.text_disabled(f"{active_stream}: waiting for samples")
             if v.show_controls:
-                render_display_popup(wid, stream, v, None, enabled, self._show_diagnostics)
+                render_display_window(wid, stream, v, None, enabled, self._show_diagnostics)
             return
 
         ch_names = stream.info.channel_names
@@ -270,39 +263,9 @@ class SignalViewer:
         # (`resolve_channel_ranges`), so none need to be precomputed here.
         channel_ranges = None
 
-        # Honour a "Rescale / Fit & lock" click: fit the current visible data and switch to Manual
-        # so it holds. The BASIS carried on `rescale_pending` decides what gets fit — one shared
-        # range, or each channel's own lane. Ranges are gained (`plot_channel` draws `data * gain`).
-        if v.rescale_pending:
-            basis = v.rescale_pending
-            v.rescale_pending = None
-            ranges = robust_channel_ranges(
-                frame.data,
-                frame.channel_map,
-                v.transient_ms,
-                v.window,
-                v.display_filter,
-                v.rms_window_ms,
-                v.rms_hop_ms,
-            )
-            g = v.gain
-            if basis == "per_channel":
-                # Fit each enabled channel to its own visible range; replaces the frozen ranges.
-                v.pc_ranges = {ch: (lo * g, hi * g) for ch, (lo, hi) in ranges.items()}
-                v.scale_mode = "manual"
-            elif ranges:
-                # Fit one shared range across channels (the pre-existing behaviour).
-                lo = min(lo for lo, _ in ranges.values()) * g
-                hi = max(hi for _, hi in ranges.values()) * g
-                if lo > hi:
-                    lo, hi = hi, lo
-                span = hi - lo
-                pad = span * 0.1 if span > 0 else 1.0
-                v.y_min = lo - pad
-                v.y_max = hi + pad
-                v.scale_mode = "manual"
-
         if enabled:
+            # A positive width is the caller's to keep; an auto width leaves the rail its room.
+            width = self._size[0] if self._size[0] > 0 else self._size[0] - rail
             render_plot(
                 ctx=ctx,
                 stream_name=wid,
@@ -313,19 +276,18 @@ class SignalViewer:
                 enabled=enabled,
                 ch_names=ch_names,
                 hovered_ch=hovered_ch,
-                size=self._size,
+                size=(width, self._size[1]),
                 channel_height=self._channel_height,
             )
         else:
-            imgui.text("No channels enabled")
+            imgui.text(
+                "No channels shown. Pick some under Channels."
+                if v.show_controls
+                else "No channels shown."
+            )
 
         if v.show_controls:
-            footer = f"{stream.info.fs:g} Hz · {imgui.get_io().framerate:.0f} fps"
-            shift = imgui.get_content_region_avail().x - imgui.calc_text_size(footer).x
-            if shift > 0:
-                imgui.set_cursor_pos_x(imgui.get_cursor_pos_x() + shift)
-            imgui.text_colored(muted(), footer)
-            render_display_popup(wid, stream, v, frame, enabled, self._show_diagnostics)
+            render_display_window(wid, stream, v, frame, enabled, self._show_diagnostics)
 
 
 __all__ = ["SignalViewer"]

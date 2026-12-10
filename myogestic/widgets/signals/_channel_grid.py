@@ -232,3 +232,19 @@ def resolve_initial(
         return set(columns[:16])
     allowed = set(columns)
     return {c for c in initial_channels if c in allowed}
+
+
+def describe_channel(
+    ch: int, ch_names: list[str] | None, grids: Iterable[ChannelGrid] | None
+) -> str:
+    """Name channel ``ch`` for a hover readout, with its electrode position when known.
+
+    ``"ch27 · IN1 row 4, col 4"`` when a declared grid places it, else just the name.
+    Rows and columns count from 1, as on the electrode array.
+    """
+    name = ch_names[ch] if ch_names and 0 <= ch < len(ch_names) else f"ch{ch}"
+    for grid in grids or ():
+        for r, row in enumerate(grid.cells):
+            if ch in row:
+                return f"{name} · {grid.label} row {r + 1}, col {row.index(ch) + 1}"
+    return name

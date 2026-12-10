@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-10
+
+### Changed
+
+- `SignalViewer` gives the plot the whole tile but a narrow rail on its right. The rail holds the title, the sample rate and the controls, each an icon button with its value captioned underneath; its width is fixed, so a changing value never moves the plot. The header row, the `fps` footer and the collapse toggle are gone: the frame rate is under Display › More › Diagnostics, and `show_controls` now only decides whether the rail carries controls. Lane names and the time span (`−5 s` … `now`) are drawn over the trace, which frees the tick gutter and the tick row. The default title is the stream's name rather than `SIGNAL · <stream>`. A selectable viewer switches streams, or rescans its source, from the rail's source button.
+- Auto / Manual is one lock button captioned with the range, e.g. `±0.25` or `±250µ`: locking freezes what is on screen, and unlocking then locking again re-fits it, which replaces Rescale now. The view (Raw, Rectified, DC removed, RMS envelope) is a menu off the rail.
+- The rail's channel button opens a Channels window with the spatial grid and All / None / Invert, which replaces `Edit…` and the popover. It opens beside the rail, growing upward from a button in the lower half of the app, and stays up while you watch the plot; one that would not fit inside the app becomes its own OS window instead of being clipped. A selected cell is a tint of its trace's colour, so it matches its lane in the plot. Several arrays scroll in one list, capped at half the screen's height: the top array's name, count and All / None stay pinned above it, and a minimap of every array beside it jumps to one. The line under the grid names the hovered channel and its electrode, as hovering the plot does, in place of a tooltip.
+- A popover that fits stays inside the app window, where it keeps its rounded corners (`begin_popover`); it used to become a square OS window whenever it reached past the window edge. One bigger than the app window still becomes an OS window, rather than being clipped.
+- The Channels and Display windows close where your OS closes a window: the red dot on the left on macOS, an ✕ on the right on Windows and Linux (`close_control`).
+- Display is a window too, like Channels: it opens beside the rail and stays up while you watch the plot. It shows Window, Gain, Lanes and Notch; Detail, Artifact, the locked range and Diagnostics are under More.
+- Lane labels thin out to every 2nd, 4th, 8th… lane once they would overlap, each with its trace's colour. Hovering a trace thickens it in its own colour, dims the rest and names it, with its electrode row and column when the stream declares grids.
+
 ## [2.7.0] - 2026-11-07
 
 ### Added

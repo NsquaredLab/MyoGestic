@@ -6,8 +6,8 @@ display filters (rectify, DC removal, RMS envelope). Fed here by an
 8-channel in-process synthetic source (with a deliberate 50 Hz hum so the
 Notch has something to remove) so every control works without hardware.
 
-Click ``Edit…`` on the channel bar to open the spatial channel grid — on
-desktop it opens as its own native OS window you can move beside the app.
+Click the channel button in the rail to pick channels on the spatial grid. It
+opens a window that stays up while you watch the plot.
 
 Run with:
     uv run python examples/panels/signal_viewer.py

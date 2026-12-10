@@ -151,10 +151,6 @@ class ViewerState:
     y_min: float = -1.0
     y_max: float = 1.0
     per_channel_scale: bool = False
-    # Pending "Rescale/Fit & lock" click, remembering which BASIS it applies to ("shared"
-    # fits the one shared y-range; "per_channel" fits each channel's lane) so a same-frame
-    # Per channel toggle can't misapply it. `None` = no request. Consumed once in `viewer.py`.
-    rescale_pending: str | None = None
     # Auto-scale easing state (see `_plot.update_auto_scale`). `scale_ease_t` is the last
     # frame's `perf_counter` (dt source); `scale_ease_key` is the (stream, channels,
     # display_filter) context — a change snaps rather than eases across an unrelated scale.
@@ -184,8 +180,12 @@ class ViewerState:
     rms_window_ms: float = 100.0
     rms_hop_ms: float = 20.0
     show_markers: bool = True
-    show_retarget: bool = False
-    show_controls: bool = True  # top control menu; toggled from the panel header for plot/grid room
+    show_controls: bool = True  # the rail carries the controls; fixed from the constructor
+    display_more: bool = False  # Display window's More section (detail, artifact, diagnostics)
+    display_open: bool = False  # the Display window, toggled by the rail's sliders button
+    # That button's rect (x0, y0, x1, y1), for the window to open beside.
+    display_anchor: tuple[float, float, float, float] | None = None
+    display_opened_at: int = 0  # the frame it opened on
     # Decimation output-size target used by the *last* `render_plot` call (see
     # `resolve_decimation_target`). `render_footer` reads it back to report decimation
     # stats without a live ImPlot context of its own (it renders after `end_plot()`).

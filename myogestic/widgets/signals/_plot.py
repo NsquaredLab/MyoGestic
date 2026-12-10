@@ -9,6 +9,7 @@ from imgui_bundle import icons_fontawesome_6 as fa
 from imgui_bundle import imgui, implot
 
 from myogestic.widgets.common import PALETTE, ensure_implot_style, muted, ui_px
+from myogestic.widgets.signals._channel_grid import describe_channel
 from myogestic.widgets.signals._state import minmax_grid_all_shared_x, resolve_decimation_target
 
 if TYPE_CHECKING:
@@ -22,21 +23,15 @@ if TYPE_CHECKING:
 _MIN_PLOT_H = 50.0
 
 
-def resolve_plot_height(requested: float, *, show_controls: bool) -> float:
-    """Height for the plot, in pixels. Call inside the viewer's own layout.
+def resolve_plot_height(requested: float) -> float:
+    """Height for the plot, in pixels: ``requested`` when positive, else all that is left.
 
-    A positive ``requested`` sets the height. Otherwise use the available space,
-    reserving a footer row only while the chrome is visible. Collapsing the
-    chrome returns that space to the plot without leaving an empty strip.
-
-    The footer contains one text line and a `small_button`, which ImGui draws
-    at text height. Its height is ``text_line_height_with_spacing`` and follows
-    ``ui_scale``. A fixed 25 px row would ignore font scaling.
+    Nothing sits under the plot: the controls are in the rail beside it and the
+    sample rate and frame rate are in the rail and Display › More › Diagnostics.
     """
     if requested > 0:
         return requested
-    footer_h = imgui.get_text_line_height_with_spacing() if show_controls else 0.0
-    return max(imgui.get_content_region_avail().y - footer_h, ui_px(_MIN_PLOT_H))
+    return max(imgui.get_content_region_avail().y, ui_px(_MIN_PLOT_H))
 
 
 def render_plot(
@@ -65,19 +60,24 @@ def render_plot(
         v.pc_ease_t = 0.0  # snap per-channel ranges when it's next re-enabled
     ensure_specs(v, frame.n_channels)
 
-    plot_w = size[0]
-    plot_h = resolve_plot_height(size[1], show_controls=v.show_controls)
+    plot_h = resolve_plot_height(size[1])
 
     ensure_implot_style()
+    # Labels ride on the trace (`draw_overlay`), so the frame needs only a hairline of padding.
+    implot.push_style_var(implot.StyleVar_.plot_padding, imgui.ImVec2(ui_px(2), ui_px(2)))
     if implot.begin_plot(
         f"{stream_name}##{stream_name}_viewer",
-        imgui.ImVec2(plot_w, plot_h),
+        imgui.ImVec2(size[0], plot_h),
         # no_mouse_text: the default readout's y is a lane offset + gain, not physical
         # amplitude — misleading, so suppress it.
         flags=implot.Flags_.no_legend | implot.Flags_.no_title | implot.Flags_.no_mouse_text,
     ):
-        outer_width = plot_w if plot_w > 0 else imgui.get_content_region_avail().x + plot_w
-        setup_axes(v, enabled, channel_height, frame.channel_map, ch_names, outer_width)
+        lanes = setup_axes(v, enabled, channel_height, frame.channel_map, plot_height=plot_h)
+        if hovered_ch < 0:
+            hovered_ch = _hovered_lane_channel(v, frame.channel_map, channel_height)
+            if hovered_ch >= 0:
+                grids = stream.info.channel_grids if stream.info else None
+                imgui.set_tooltip(describe_channel(hovered_ch, ch_names, grids))
         # Plot pixel width is only known once the plot is live — size the decimation
         # target off it (a few points per pixel) so draw cost tracks what's on screen.
         n_out = resolve_decimation_target(implot.get_plot_size().x, v)
@@ -104,7 +104,9 @@ def render_plot(
                 ch,
             )
         render_markers(ctx, stream_name, v, frame.ts_win)
+        draw_overlay(v, frame.channel_map, ch_names, lanes, channel_height)
         implot.end_plot()
+    implot.pop_style_var()
 
 
 def resolve_channel_height(
@@ -369,58 +371,57 @@ def update_per_channel_ranges(
 
 
 def ensure_specs(v: ViewerState, n_channels: int) -> None:
+    """One reusable line spec per channel; `plot_channel` sets its look each frame."""
     if len(v.specs) >= n_channels:
         return
-    v.specs = []
-    for ch in range(n_channels):
-        c = PALETTE[ch % len(PALETTE)]
-        s = implot.Spec()
-        s.line_color = imgui.ImVec4(c[0], c[1], c[2], 0.9)
-        s.line_weight = 1.0
-        v.specs.append(s)
+    v.specs = [implot.Spec() for _ in range(n_channels)]
 
 
-def _nice_step(raw: float) -> float:
-    """Round a raw tick spacing up to a ``1 / 2 / 2.5 / 5 × 10^k`` "nice" number."""
-    if raw <= 0:
-        return 1.0
-    mag = 10.0 ** math.floor(math.log10(raw))
-    for m in (1.0, 2.0, 2.5, 5.0):
-        if raw <= m * mag:
-            return m * mag
-    return 10.0 * mag
+def trace_color(ch: int, hovered_ch: int) -> imgui.ImVec4:
+    """Channel ``ch``'s trace colour: its `PALETTE` entry, dimmed while another is hovered.
 
-
-def _time_ticks(window: float, width: float = math.inf) -> tuple[list[float], list[str]]:
-    """X-axis ticks over ``[0, window]``, with the centre tick relabelled ``Time (s)``.
-
-    The unit label replaces the axis-title row, leaving more vertical space
-    for the trace. Start with ~10 nice intervals and keep labels that fit the
-    current font size, working outward from the unit label. Wide plots keep all ticks.
+    Keyed on the channel rather than its drawn position, so a channel keeps its
+    colour when others are switched off. The hovered trace keeps its own colour
+    at full strength; an accent blue would collide with the palette's own blue.
     """
-    if window <= 0:
-        return [0.0], ["Time (s)"]
-    step = _nice_step(window / 10.0)
-    n = int(round(window / step))
-    positions = [round(i * step, 6) for i in range(n + 1)]
-    labels = [f"{p:g}" for p in positions]
-    center = window / 2.0
-    ci = min(range(len(positions)), key=lambda i: abs(positions[i] - center))
-    labels[ci] = "Time (s)"
-    if not math.isfinite(width):
-        return positions, labels
-    widths = [imgui.calc_text_size(label).x for label in labels]
-    keep = [ci]
-    gap = ui_px(6)
-    for candidates in (range(ci - 1, -1, -1), range(ci + 1, len(positions))):
-        previous = ci
-        for i in candidates:
-            distance = abs(positions[i] - positions[previous]) / window * max(0.0, width)
-            if distance >= (widths[i] + widths[previous]) / 2 + gap:
-                keep.append(i)
-                previous = i
-    keep.sort()
-    return [positions[i] for i in keep], [labels[i] for i in keep]
+    c = PALETTE[ch % len(PALETTE)]
+    alpha = 0.9 if hovered_ch < 0 else 1.0 if ch == hovered_ch else 0.25
+    return imgui.ImVec4(c[0], c[1], c[2], alpha)
+
+
+def lane_at(y: float, top: float, lane_height: float, n_lanes: int) -> int:
+    """Index of the stacked lane holding plot coordinate ``y``, clamped to the lanes.
+
+    Lane ``k`` spans ``[top - (k + 1) * lane_height, top - k * lane_height]``.
+    """
+    if n_lanes <= 0 or lane_height <= 0:
+        return 0
+    return min(max(int(math.floor((top - y) / lane_height)), 0), n_lanes - 1)
+
+
+def lane_label_stride(n_lanes: int, height_px: float, label_px: float) -> int:
+    """Label every k-th lane, k a power of two, so lane labels never overlap.
+
+    ``height_px`` is the plot area's height; ``label_px`` one label's height with
+    its breathing room. An unknown height (``inf``) labels every lane.
+    """
+    if n_lanes <= 1 or not math.isfinite(height_px):
+        return 1
+    lane = max(height_px, 1.0) / n_lanes
+    k = 1
+    while k * lane < label_px and k < n_lanes:
+        k *= 2
+    return k
+
+
+def _hovered_lane_channel(v: ViewerState, channel_map: list[int], channel_height: float) -> int:
+    """The channel whose lane is under the mouse, or -1 when the plot is not hovered."""
+    if not channel_map or not implot.is_plot_hovered():
+        return -1
+    # Per-channel lanes are centred on their baseline; shared lanes span y_min..y_max.
+    top = 0.5 * channel_height if v.per_channel_scale else v.y_max
+    lane = lane_at(implot.get_plot_mouse_pos().y, top, channel_height, len(channel_map))
+    return channel_map[lane]
 
 
 def setup_axes(
@@ -428,65 +429,102 @@ def setup_axes(
     enabled: set[int],
     channel_height: float,
     channel_map: list[int],
-    ch_names: list[str] | None,
-    outer_width: float,
-) -> None:
-    channel_labels = [
-        ch_names[ch] if ch_names and 0 <= ch < len(ch_names) else f"ch{ch}"
-        for ch in channel_map
-    ]
-    # Setup must precede get_plot_size(), which locks the axes. Reserve the
-    # y-label gutter and plot padding up front so the first narrow frame fits.
-    style = implot.get_style()
-    gutter = max((imgui.calc_text_size(label).x for label in channel_labels), default=0.0)
-    tick_width = outer_width - 2 * style.plot_padding.x - gutter - style.label_padding.x
-    # No axis title — "Time (s)" rides on the centre tick instead (see `_time_ticks`).
-    implot.setup_axis(implot.ImAxis_.x1)
+    *,
+    plot_height: float = math.inf,
+) -> range:
+    """Pin both axes and return the lanes (indices into ``channel_map``) that get a name.
+
+    Neither axis draws tick labels. `draw_overlay` names the lanes and the time span
+    over the trace, so the plot spends no width on a gutter and no height on a tick row.
+    """
+    no_labels = implot.AxisFlags_.no_tick_labels
+    implot.setup_axis(implot.ImAxis_.x1, flags=no_labels)
     implot.setup_axis_limits(
         implot.ImAxis_.x1,
         0,
         v.window,
         implot.Cond_.always,  # type: ignore[attr-defined]
     )
-    x_positions, x_labels = _time_ticks(v.window, tick_width)
-    implot.setup_axis_ticks(implot.ImAxis_.x1, x_positions, x_labels)
-
+    implot.setup_axis(implot.ImAxis_.y1, flags=no_labels)
+    n_enabled = max(1, len(enabled))
     if v.per_channel_scale:
         # Pin to the fixed unit-lane geometry (each lane fills ±0.4 around baselines stacked by
         # `channel_height` == 1.0). NOT `auto_fit`: while a channel's eased range contracts its
         # trace occupies less than its lane, and auto_fit would zoom to that and cancel the ease.
-        implot.setup_axis(implot.ImAxis_.y1)
-        n_enabled = max(1, len(enabled))
-        implot.setup_axis_limits(
-            implot.ImAxis_.y1,
-            -0.5 - (n_enabled - 1) * channel_height,
-            0.5,
-            implot.Cond_.always,  # type: ignore[attr-defined]
-        )
+        axis_min, axis_max = -0.5 - (n_enabled - 1) * channel_height, 0.5
     else:
         # Auto and manual apply the same fixed limits every frame; only the values differ
         # (auto's are eased by `update_auto_scale`). Pinning avoids `auto_fit`'s zoom jitter.
-        implot.setup_axis(implot.ImAxis_.y1)
-        y_min, y_max = v.y_min, v.y_max
-        n_enabled = max(1, len(enabled))
-        axis_min = y_min - (n_enabled - 1) * channel_height
-        axis_max = y_max
-        if axis_min >= axis_max:
-            axis_max = axis_min + 1e-6
-        implot.setup_axis_limits(
-            implot.ImAxis_.y1,
-            axis_min,
-            axis_max,
-            implot.Cond_.always,  # type: ignore[attr-defined]
-        )
+        axis_min = v.y_min - (n_enabled - 1) * channel_height
+        axis_max = max(v.y_max, axis_min + 1e-6)
+    implot.setup_axis_limits(
+        implot.ImAxis_.y1,
+        axis_min,
+        axis_max,
+        implot.Cond_.always,  # type: ignore[attr-defined]
+    )
+    if not channel_map:
+        return range(0)
+    # Every k-th lane only, once one name per lane would overlap; hovering a lane names
+    # the rest. Grid lines sit on those lanes' baselines, where `plot_channel` draws them.
+    inner = plot_height - 2 * implot.get_style().plot_padding.y
+    k = lane_label_stride(len(channel_map), inner, imgui.get_text_line_height() * 1.15)
+    lanes = range(0, len(channel_map), k)
+    implot.setup_axis_ticks(implot.ImAxis_.y1, [-i * channel_height for i in lanes])
+    return lanes
 
-    # Channel-identity gutter: one y-tick per lane at its baseline (the same
-    # `-col_idx * channel_height` offset plot_channel draws at), labelled with the channel
-    # name — needed past the ~10 distinguishable trace colours.
-    # At very high enabled channel counts, these labels can crowd.
-    if channel_map:
-        positions = [-col_idx * channel_height for col_idx in range(len(channel_map))]
-        implot.setup_axis_ticks(implot.ImAxis_.y1, positions, channel_labels)
+
+def draw_overlay(
+    v: ViewerState,
+    channel_map: list[int],
+    ch_names: list[str] | None,
+    lanes: range,
+    channel_height: float,
+) -> None:
+    """Name ``lanes`` at the plot's left edge and the time span in its bottom corners.
+
+    Each label sits on a translucent chip of the card's colour, over the trace, in
+    place of a tick-label gutter and an x tick row. The left edge holds the oldest
+    samples, the least needed ones, and the height the labels give back goes to
+    the lanes. The swatch is the trace's own `PALETTE` colour.
+    """
+    draw = implot.get_plot_draw_list()
+    pos, size = implot.get_plot_pos(), implot.get_plot_size()
+    chip = imgui.get_color_u32(imgui.Col_.child_bg, 0.85)
+    ink = imgui.get_color_u32(muted())
+    pad, swatch, line = ui_px(3), ui_px(3), imgui.get_text_line_height()
+
+    def label(x: float, y: float, text: str, color: int | None = None) -> float:
+        inner = imgui.calc_text_size(text).x + (swatch + pad if color is not None else 0.0)
+        # The first lane's baseline can sit closer to the edge than half a label.
+        top = min(max(y - line / 2, pos.y + 1), pos.y + size.y - line - 1)
+        draw.add_rect_filled(
+            imgui.ImVec2(x, top - 1), imgui.ImVec2(x + inner + 2 * pad, top + line + 1), chip, pad
+        )
+        x += pad
+        if color is not None:
+            draw.add_rect_filled(
+                imgui.ImVec2(x, top + 2), imgui.ImVec2(x + swatch, top + line - 2), color
+            )
+            x += swatch + pad
+        draw.add_text(imgui.ImVec2(x, top), ink, text)
+        return inner + 2 * pad
+
+    implot.push_plot_clip_rect()
+    column = 0.0
+    for i in lanes:
+        ch = channel_map[i]
+        name = ch_names[ch] if ch_names and 0 <= ch < len(ch_names) else f"ch{ch}"
+        c = PALETTE[ch % len(PALETTE)]
+        y = implot.plot_to_pixels(0.0, -i * channel_height).y
+        color = imgui.get_color_u32(imgui.ImVec4(c[0], c[1], c[2], 1.0))
+        column = max(column, label(pos.x + pad, y, name, color))
+    # The right edge is the newest sample: now, or the moment the display was frozen.
+    bottom = pos.y + size.y - line / 2 - pad
+    label(pos.x + column + 2 * pad, bottom, f"−{v.window:g} s")
+    edge = "paused" if v.paused else "now"
+    label(pos.x + size.x - imgui.calc_text_size(edge).x - 3 * pad, bottom, edge)
+    implot.pop_plot_clip_rect()
 
 
 def plot_channel(
@@ -534,15 +572,8 @@ def plot_channel(
         ys = np.ascontiguousarray(col_ch * v.gain + offset, dtype=np.float64)
     label = ch_names[ch] if ch_names and ch < len(ch_names) else f"ch{ch}"
     spec = v.specs[ch]
-    if hovered_ch >= 0:
-        c = PALETTE[ch % len(PALETTE)]
-        spec = implot.Spec()
-        if ch == hovered_ch:
-            spec.line_color = imgui.ImVec4(c[0], c[1], c[2], 1.0)
-            spec.line_weight = 2.5
-        else:
-            spec.line_color = imgui.ImVec4(c[0], c[1], c[2], 0.15)
-            spec.line_weight = 1.0
+    spec.line_color = trace_color(ch, hovered_ch)
+    spec.line_weight = 2.5 if ch == hovered_ch else 1.0
     implot.plot_line(f"{label}##{stream_name}", xs, ys, spec)
 
 
@@ -667,17 +698,18 @@ def render_footer(
         else:
             pts_str = f"{raw_len:,} pts/ch (raw)"
 
-    imgui.text_colored(
-        muted(),
+    # Wrapped: the popup holding this has a fixed width.
+    imgui.push_style_color(imgui.Col_.text, muted())
+    imgui.text_wrapped(
         f"{ui_fps:.0f} fps ({avg_ms:.1f} ms viewer) | "
         f"fs={stream.info.fs:.0f} Hz | "
         f"{frame.n_channels} ch | "
         f"buf {fill_pct:.0f}% | "
         f"{pts_str}" + paused_tag,
     )
+    imgui.pop_style_color()
 
     diag_on = v.show_diagnostics if v.show_diagnostics is not None else show_diagnostics
-    imgui.same_line()
     if imgui.small_button(f"{'Hide' if diag_on else 'Show'} stats##{stream_name}_diag"):
         v.show_diagnostics = not diag_on
         diag_on = v.show_diagnostics

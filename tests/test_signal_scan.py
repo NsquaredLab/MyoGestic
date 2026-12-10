@@ -103,7 +103,9 @@ def scan_ui(imgui_frame, monkeypatch):
                 stream.info = StreamInfo(n_channels=8, fs=2048)
                 stream.status = "connected"
                 ctx = Context(streams={"emg": stream, "aux": stream})
-                viewer = ViewerState(show_retarget=True)
+                viewer = ViewerState()
+                # Retargeting lives in the rail's source popup.
+                imgui.open_popup("scan-viewer_source_popup")
                 render_controls(ctx, "scan-viewer", "emg", stream, viewer, True)
             else:
                 _scan._disconnected_ui("emg", stream, show_connect=show_connect)
@@ -248,9 +250,10 @@ def test_connected_retarget_still_draws_scan_and_results(scan_ui, width, scale, 
     assert any(item.label == "##scan_emg" for item in view.items)
     assert any(item.label == "Connect##emg" for item in view.items)
     assert not any(item.label.endswith("##emg_reconnect") for item in view.items)
+    screen = imgui.get_io().display_size.x
     for item in view.items:
         if "Scan" in item.label or item.label in ("##scan_emg", "Connect##emg"):
-            assert view.bounds[0] - 1 <= item.lo[0] <= item.hi[0] <= view.bounds[2] + 1
+            assert 0 <= item.lo[0] <= item.hi[0] <= screen + 1
 
 
 def test_show_connect_false_hides_all_discovery_controls(scan_ui):

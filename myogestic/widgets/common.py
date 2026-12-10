@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -50,6 +51,12 @@ CONSOLE_BG = imgui.ImVec4(0.075, 0.078, 0.086, 1.0)
 CONSOLE_TEXT = imgui.ImVec4(0.88, 0.89, 0.91, 1.0)
 PILL_BG = imgui.ImVec4(0.14, 0.17, 0.21, 1.0)
 ON_PILL_TEXT = imgui.ImVec4(0.93, 0.95, 0.98, 1.0)
+# macOS's close button (the red traffic light) and the × it shows on hover: the
+# OS draws them the same in light and dark mode.
+MAC_CLOSE = imgui.ImVec4(1.0, 0.373, 0.341, 1.0)
+MAC_CLOSE_INK = imgui.ImVec4(0.30, 0.0, 0.0, 0.8)
+#: Whether the platform puts a window's close control on the left (macOS) or right.
+CLOSE_LEADS = sys.platform == "darwin"
 
 # Forward actions keep readable white text on the same blue in both themes.
 PRIMARY_FILL = imgui.ImVec4(0 / 255, 98 / 255, 204 / 255, 1.0)
@@ -205,6 +212,92 @@ _ELLIPSIS = "…"
 _ACCENT = imgui.ImVec4(0.31, 0.61, 0.98, 1.0)
 _SELECTED_FILL = imgui.ImVec4(0.31, 0.61, 0.98, 0.28)  # translucent accent tint (rest)
 _SELECTED_HOVER = imgui.ImVec4(0.31, 0.61, 0.98, 0.40)
+#: The selected cue's accent and tint, public for draw-list marks that must read as
+#: the same selection: a selected channel-grid cell, a hovered trace.
+ACCENT = _ACCENT
+SELECTED_FILL = _SELECTED_FILL
+
+
+def begin_popover(str_id: str, flags: int = 0) -> bool:
+    """`imgui.begin_popup` that stays inside the app window whenever it fits.
+
+    With multi-viewport on, a popup reaching past the app window becomes an OS
+    window of its own, and ImGui squares those off. One that fits is locked to
+    its host's viewport, so it stays inside with the theme's rounded corners.
+    One bigger than the app window is left free to become that OS window, which
+    beats being clipped. Close it with `imgui.end_popup` as usual.
+    """
+    host = imgui.get_window_viewport()
+    # The popup as of its last frame (ImGui keeps the window once it closes). Its
+    # content, not its size: ImGui caps an auto-fitting popup at the viewport.
+    popup = imgui.internal.find_window_by_name(f"##Popup_{imgui.get_id(str_id):08x}")
+    need = None if popup is None else popup.content_size + popup.window_padding * 2
+    if need is None or (need.x <= host.size.x and need.y <= host.size.y):
+        imgui.set_next_window_viewport(host.id_)
+    return imgui.begin_popup(str_id, flags)
+
+
+def begin_floating(name: str, flags: int = 0) -> bool:
+    """`imgui.begin` for a window that floats over the app, drawn like a popover.
+
+    Takes the popover's surface, rounding and hairline: a plain window is square
+    (the app squares windows for multi-viewport) and the canvas tone. Inside the
+    app it floats there; reaching past its edge it becomes an OS window instead of
+    being clipped. Pair it with `imgui.end`, visible or not.
+    """
+    window = imgui.internal.find_window_by_name(name)
+    if window is not None:
+        # ImGui caps an auto-fitting window at the app window, which would clip it
+        # there: hold it at least as big as its content, so it can grow past the edge.
+        # (No title bar is counted: these windows have none.)
+        need = window.content_size_ideal + window.window_padding * 2
+        imgui.set_next_window_size_constraints(need, imgui.ImVec2(1e30, 1e30))
+    style = imgui.get_style()
+    imgui.push_style_var(imgui.StyleVar_.window_rounding, style.popup_rounding)
+    imgui.push_style_var(imgui.StyleVar_.window_border_size, style.popup_border_size)
+    imgui.push_style_color(imgui.Col_.window_bg, imgui.get_style_color_vec4(imgui.Col_.popup_bg))
+    visible, _ = imgui.begin(name, None, flags)
+    imgui.pop_style_color()
+    imgui.pop_style_var(2)
+    return visible
+
+
+def close_control(str_id: str, *, leading: bool) -> bool:
+    """The platform's close control for a floating window's top row; True when clicked.
+
+    Call it at both ends of the row, with ``leading`` True before the row's content
+    and False after it. It draws only at the end the platform uses: macOS's red dot
+    on the left (an × shows on hover), an ✕ at the right end elsewhere.
+    """
+    if leading != CLOSE_LEADS:
+        return False
+    if leading:
+        d = ui_px(12)
+        clicked = imgui.invisible_button(
+            f"##{str_id}", imgui.ImVec2(d, imgui.get_text_line_height())
+        )
+        p0, p1 = imgui.get_item_rect_min(), imgui.get_item_rect_max()
+        c = imgui.ImVec2((p0.x + p1.x) / 2, (p0.y + p1.y) / 2)
+        dl = imgui.get_window_draw_list()
+        dl.add_circle_filled(c, d / 2, imgui.color_convert_float4_to_u32(MAC_CLOSE))
+        if imgui.is_item_hovered():
+            ink, r = imgui.color_convert_float4_to_u32(MAC_CLOSE_INK), d * 0.2
+            a, b = imgui.ImVec2(c.x - r, c.y - r), imgui.ImVec2(c.x + r, c.y + r)
+            dl.add_line(a, b, ink, thickness=1.5)
+            a, b = imgui.ImVec2(c.x - r, c.y + r), imgui.ImVec2(c.x + r, c.y - r)
+            dl.add_line(a, b, ink, thickness=1.5)
+        imgui.set_item_tooltip("Close")
+        imgui.same_line()
+        return clicked
+    label = f"{fa.ICON_FA_XMARK}##{str_id}"
+    width = imgui.calc_text_size(fa.ICON_FA_XMARK).x + imgui.get_style().frame_padding.x * 2
+    imgui.same_line()
+    room = imgui.get_content_region_avail().x - width
+    if room > 0:
+        imgui.set_cursor_pos_x(imgui.get_cursor_pos_x() + room)
+    clicked = imgui.small_button(label)
+    imgui.set_item_tooltip("Close")
+    return clicked
 
 
 def push_selected() -> None:
