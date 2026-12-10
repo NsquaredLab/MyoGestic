@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-10
+
 ### Changed
 
 - `SignalViewer` gives the plot the whole tile but a narrow rail on its right. The rail holds the title, the sample rate and the controls, each an icon button with its value captioned underneath; its width is fixed, so a changing value never moves the plot. The header row, the `fps` footer and the collapse toggle are gone: the frame rate is under Display › More › Diagnostics, and `show_controls` now only decides whether the rail carries controls. Lane names and the time span (`−5 s` … `now`) are drawn over the trace, which frees the tick gutter and the tick row. The default title is the stream's name rather than `SIGNAL · <stream>`. A selectable viewer switches streams, or rescans its source, from the rail's source button.
