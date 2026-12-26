@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Python 3.14 is a supported version, tested in CI with 3.12.
 
+### Fixed
+
+- The crown in the MyoGestic logo and app icon no longer shows thin dark lines where its pieces meet (down its middle and along the band), most visible on dark backgrounds. The crown is not redrawn: only those seams change.
+
 ## [2.8.0] - 2026-12-10
 
 ### Changed
