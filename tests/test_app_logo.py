@@ -18,9 +18,6 @@ _ROOT = Path(__file__).resolve().parent.parent
 @pytest.fixture
 def logo_image(monkeypatch):
     """Use the shipped PNG geometry without needing an OpenGL texture backend."""
-    asset = _ROOT / "myogestic/assets/myogestic_logo_line.png"
-    width, height = struct.unpack(">II", asset.read_bytes()[16:24])
-    assert (width, height) == (519, 128)
     loaded, drawn = [], []
 
     def load(name):
@@ -38,10 +35,21 @@ def logo_image(monkeypatch):
     return loaded, drawn
 
 
+def _png_size(name):
+    return struct.unpack(">II", (_ROOT / "myogestic/assets" / name).read_bytes()[16:24])
+
+
+def test_line_logo_is_the_small_cut_at_twice_the_header_height():
+    """Drawn 26 px tall, the line logo ships at 52 px, in both theme cuts, with one shape."""
+    assert _png_size("myogestic_logo_line.png") == _png_size("myogestic_logo_line_light.png")
+    assert _png_size("myogestic_logo_line.png")[1] == 52
+
+
 @pytest.mark.parametrize("scale", [1.0, 2.0])
 def test_line_logo_has_fixed_height_and_natural_aspect(imgui_frame, monkeypatch, logo_image, scale):
     monkeypatch.setattr(_scale, "_current", scale)
     loaded, drawn = logo_image
+    width, height = _png_size("myogestic_logo_line.png")
     origins = []
 
     def draw():
@@ -52,8 +60,17 @@ def test_line_logo_has_fixed_height_and_natural_aspect(imgui_frame, monkeypatch,
     assert loaded == ["myogestic_logo_line.png"]
     lo, hi = drawn[0]
     assert lo == pytest.approx(origins[0])
-    assert hi[0] - lo[0] == pytest.approx(ui_px(26) * 519 / 128)
+    assert hi[0] - lo[0] == pytest.approx(ui_px(26) * width / height)
     assert hi[1] - lo[1] == pytest.approx(ui_px(26))
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_line_logo_uses_the_light_cut_on_a_light_theme(imgui_frame, monkeypatch, logo_image, dark):
+    monkeypatch.setattr(_theme, "_is_mac_dark", lambda: dark)
+    _theme.apply_theme()
+    loaded, _ = logo_image
+    imgui_frame(lambda: AppLogo(variant="line", height=ui_px(26)).ui())
+    assert loaded == ["myogestic_logo_line.png" if dark else "myogestic_logo_line_light.png"]
 
 
 def test_default_logo_keeps_fit_to_cell_behaviour(imgui_frame, logo_image):
