@@ -11,10 +11,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Python 3.14 is a supported version, tested in CI with 3.12.
 
-### Changed
-
-- The app header, the docs header and the home page show a small cut of the MyoGestic logo, made for sizes under 48 px tall: thicker strokes, a three-point crown and wider letter spacing. On the light theme the app and the docs use a version a shade deeper in colour. `AppLogo(variant="line")` picks it by itself.
-
 ## [2.8.0] - 2026-12-10
 
 ### Changed
