@@ -23,7 +23,7 @@ export default defineConfig({
         starlight({
             title: 'MyoGestic',
             description: 'Build a real-time biosignal experiment GUI from a short Python script. View and record signals, then train models and run predictions.',
-            logo: { light: './src/assets/brand/myogestic-horizontal-small-light.svg', dark: './src/assets/brand/myogestic-horizontal-small.svg', replacesTitle: true },
+            logo: { src: './src/assets/brand/myogestic-horizontal.svg', replacesTitle: true },
             favicon: '/favicon.svg',
             head: [
                 { tag: 'link', attrs: { rel: 'icon', href: '/MyoGestic/favicon.ico', sizes: 'any' } },
