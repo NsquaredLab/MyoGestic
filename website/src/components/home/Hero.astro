@@ -1,6 +1,6 @@
 ---
 import { readFileSync } from 'node:fs';
-import logo from '../../assets/brand/myogestic-horizontal.svg';
+import logo from '../../assets/brand/myogestic-horizontal-small.svg';
 import Panels from './Panels.astro';
 const base = import.meta.env.BASE_URL;
 const version = readFileSync(new URL('../../../../pyproject.toml', import.meta.url), 'utf8').match(/^version\s*=\s*"([^"]+)"/m)?.[1];
