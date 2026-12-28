@@ -2,8 +2,10 @@
 
 import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from mne_lsl.lsl import StreamInfo, StreamOutlet
 
 from myogestic.contracts import TrainingData
@@ -212,6 +214,46 @@ def test_pipeline_predict_hz_caps_loop_rate():
     # At 20 Hz over 0.5s, expect ~10 iterations. Tight bounds catch a broken
     # cap (a 30 Hz "cap" would yield ~15 — outside this window).
     assert 7 <= iterations[0] <= 13, f"got {iterations[0]} iterations, expected ~10"
+
+
+def test_pipeline_keeps_predict_hz_when_sleep_wakes_late(monkeypatch):
+    """A late wake-up must not lengthen every period: macOS wakes about 3 ms late, which
+    turned `predict_hz=50` into 43 predictions a second."""
+    clock = [0.0]
+
+    def late_sleep(seconds: float) -> None:
+        clock[0] += seconds + 0.003
+
+    fake_time = SimpleNamespace(perf_counter=lambda: clock[0], sleep=late_sleep)
+    monkeypatch.setattr("myogestic.ml.pipeline.time", fake_time)
+    monkeypatch.setattr("myogestic._pacing.time", fake_time)
+
+    app = App("MLPace")
+    pipeline = Pipeline(app, predict_hz=50.0)
+    starts: list[float] = []
+
+    @pipeline.extract
+    def extract(windows):
+        return np.zeros(1)
+
+    @pipeline.predict
+    def predict(model, features):
+        starts.append(clock[0])
+        clock[0] += 0.001
+        if len(starts) == 101:
+            pipeline._stop.set()
+        return {"x": 0}
+
+    pipeline.model = "fake"
+    app.ctx.state = PipelineState.PREDICTING
+    window = (np.ones((1, 1), dtype=np.float32), np.array([0.0]))
+    app.ctx.streams["emg"] = SimpleNamespace(get_window=lambda: window)
+
+    pipeline._start_predict_thread(app)
+    pipeline._thread.join(timeout=5.0)
+    assert not pipeline._thread.is_alive()
+    assert len(starts) == 101
+    assert (starts[-1] - starts[0]) / 100 == pytest.approx(0.02, abs=0.0002)
 
 
 def test_pipeline_predict_thread_can_restart():

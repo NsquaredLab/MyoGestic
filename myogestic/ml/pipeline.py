@@ -48,6 +48,7 @@ from weakref import WeakKeyDictionary
 
 import numpy as np
 
+from myogestic._pacing import run_paced
 from myogestic.contracts import TrainingData
 from myogestic.core import RECORDABLE_STATES, AppState
 from myogestic.session import model_path
@@ -510,10 +511,7 @@ class Pipeline:
             return
 
         def _loop() -> None:
-            while not self._stop.is_set():
-                delay = self._predict_step(app)
-                if delay > 0:
-                    time.sleep(delay)
+            run_paced(lambda: self._predict_step(app), lambda: not self._stop.is_set())
 
         self._thread = threading.Thread(target=_loop, daemon=True, name="myogestic.ml.predict")
         self._thread.start()
