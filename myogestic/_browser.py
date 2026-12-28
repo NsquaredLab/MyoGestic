@@ -28,9 +28,12 @@ class _BrowserScheduler:
     """Registry of step callbacks ticked once per ImGui frame.
 
     Each entry is `(step_fn, next_call_at)`. On `tick_all()`, every
-    entry whose `next_call_at` has elapsed gets called; the returned
-    delay (in seconds) becomes the new `next_call_at`. Step functions
-    must be non-blocking and return quickly so we don't drop frames.
+    entry whose `next_call_at` has elapsed gets called; the step's own
+    time plus the delay it returns (in seconds) is its period, counted
+    from when the call was due and not from the frame it ran in, so the
+    rate holds between frames. Periods missed in a stall, a hidden tab
+    for example, are dropped but for one. Step functions must be non-blocking
+    and return quickly so we don't drop frames.
     """
 
     def __init__(self) -> None:
@@ -38,13 +41,13 @@ class _BrowserScheduler:
 
     def register(self, step: Callable[[], float]) -> None:
         """Register a step function. First call happens on the next tick."""
-        self._entries.append([step, 0.0])
+        self._entries.append([step, time.monotonic()])
 
     def tick_all(self) -> None:
         """Run every step whose scheduled time has arrived."""
-        now = time.monotonic()
         for entry in self._entries:
-            if now >= entry[1]:
+            started = time.monotonic()
+            if started >= entry[1]:
                 try:
                     delay = entry[0]()
                 except Exception:
@@ -53,8 +56,10 @@ class _BrowserScheduler:
                     import traceback
 
                     traceback.print_exc()
-                    delay = 1.0
-                entry[1] = now + max(0.0, float(delay))
+                    entry[1] = started + 1.0
+                    continue
+                period = time.monotonic() - started + max(0.0, float(delay))
+                entry[1] = max(entry[1] + period, started)
 
 
 _scheduler = _BrowserScheduler()
