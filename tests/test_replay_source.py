@@ -5,8 +5,10 @@ import shutil
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
+import pytest
 import zarr
 
 from myogestic.session import Session
@@ -176,3 +178,135 @@ def test_replay_source_closes_zip_on_disconnect():
         # Would raise PermissionError (WinError 32) if the handle leaked.
         zip_path.unlink()
         assert not zip_path.exists()
+
+
+@pytest.mark.parametrize("fs", [200, 500, 2048])
+def test_replay_source_keeps_the_recorded_rate(monkeypatch, tmp_path, fs):
+    """Reads fall between samples. The part of a sample each read leaves over used to be
+    dropped, so a 500 Hz recording replayed at about 400 Hz."""
+    clock = [50.0]
+    monkeypatch.setattr(
+        "myogestic.sources.replay.time", SimpleNamespace(perf_counter=lambda: clock[0])
+    )
+    create_synthetic_session(tmp_path / "s", "emg", n_channels=2, fs=fs)  # 2 s
+    src = ReplaySource(str(tmp_path / "s"), "emg")
+    src.connect()
+    first, _ = src.read()
+    total = 0
+    for _ in range(1000):  # 1.26 s, polled as the acquire thread does on macOS
+        clock[0] += 0.00126
+        data, _ = src.read()
+        total += 0 if data is None else len(data)
+    src.disconnect()
+    assert len(first) == 64
+    assert total == pytest.approx(1.26 * fs, abs=1)
+
+
+@pytest.mark.parametrize("speed", [0.5, 1.0, np.float32(2.0)])
+def test_replay_source_keeps_the_rate_as_it_loops(monkeypatch, tmp_path, speed):
+    """The end of the recording costs no playback time, and a NumPy speed does not round the
+    clock, which is 62 ms coarse as a float32 after a week of uptime."""
+    clock = [600_000.0]
+    monkeypatch.setattr(
+        "myogestic.sources.replay.time", SimpleNamespace(perf_counter=lambda: clock[0])
+    )
+    recorded, _ = create_synthetic_session(tmp_path / "s", "emg", n_channels=2, fs=500)
+    src = ReplaySource(str(tmp_path / "s"), "emg", speed=speed)
+    src.connect()
+    chunks = [src.read()[0]]
+    for _ in range(1000):
+        clock[0] += 0.0101
+        chunks.append(src.read()[0])
+    src.disconnect()
+    played = np.concatenate(chunks)
+    assert len(played) - 64 == pytest.approx(10.1 * 500 * speed, abs=12)
+    # Around the end it is two reads' worth at most: one cut short, then what is owed.
+    assert max(len(c) for c in chunks[1:]) <= 21
+    np.testing.assert_array_equal(played, np.resize(recorded, played.shape))
+
+
+@pytest.mark.parametrize("speed", [0.0, 0.5, 1.0])
+def test_replay_source_plays_a_slow_stream(monkeypatch, tmp_path, speed):
+    """Follow records its target at a nominal 1 Hz: a sample can be due less than once a second."""
+    clock = [50.0]
+    monkeypatch.setattr(
+        "myogestic.sources.replay.time", SimpleNamespace(perf_counter=lambda: clock[0])
+    )
+    create_synthetic_session(tmp_path / "s", "target", n_channels=3, fs=1)
+    src = ReplaySource(str(tmp_path / "s"), "target", speed=speed)
+    src.connect()
+    src.read()
+    total = 0
+    for _ in range(4000):
+        clock[0] += 0.01
+        data, _ = src.read()
+        total += 0 if data is None else len(data)
+    src.disconnect()
+    assert total == pytest.approx(40 * speed, abs=1)
+
+
+def test_replay_source_does_not_rush_through_what_a_long_stall_missed(monkeypatch, tmp_path):
+    """Ten minutes without a read are not ten minutes of recording to catch up on."""
+    clock = [50.0]
+    monkeypatch.setattr(
+        "myogestic.sources.replay.time", SimpleNamespace(perf_counter=lambda: clock[0])
+    )
+    recorded, _ = create_synthetic_session(tmp_path / "s", "emg", n_channels=2, fs=500)
+    src = ReplaySource(str(tmp_path / "s"), "emg")
+    src.connect()
+    chunks = [src.read()[0]]
+    clock[0] += 600.0
+    while (chunk := src.read()[0]) is not None:
+        chunks.append(chunk)
+    src.disconnect()
+    assert sum(len(c) for c in chunks[1:]) == 500  # a second's worth, and none skipped
+    np.testing.assert_array_equal(np.concatenate(chunks), recorded[:564])
+
+
+def test_replay_source_survives_a_reconnect_during_a_read(monkeypatch, tmp_path):
+    """The acquire thread can be in the middle of a read when the GUI reconnects."""
+    clock = [50.0]
+    monkeypatch.setattr(
+        "myogestic.sources.replay.time", SimpleNamespace(perf_counter=lambda: clock[0])
+    )
+    recorded, _ = create_synthetic_session(tmp_path / "s", "emg", n_channels=2, fs=500)
+    src = ReplaySource(str(tmp_path / "s"), "emg")
+    src.connect()
+    src.read()
+
+    class ReconnectsWhenRead:
+        def __init__(self, stored):
+            self.stored = stored
+
+        def __getitem__(self, key):
+            values = self.stored[key]
+            src.disconnect()
+            src.connect()
+            return values
+
+    src._ts = ReconnectsWhenRead(src._ts)
+    clock[0] += 0.02
+    assert src.read() == (None, None)  # samples from before the reconnect
+    clock[0] += 1.0
+    again, _ = src.read()  # starts over, as after any other reconnect
+    src.disconnect()
+    np.testing.assert_array_equal(again, recorded[:64])
+
+
+def test_replay_source_does_not_jump_after_a_reconnect(monkeypatch, tmp_path):
+    """The time spent disconnected is not replayed as one chunk."""
+    clock = [50.0]
+    monkeypatch.setattr(
+        "myogestic.sources.replay.time", SimpleNamespace(perf_counter=lambda: clock[0])
+    )
+    recorded, _ = create_synthetic_session(tmp_path / "s", "emg", n_channels=2, fs=500)
+    src = ReplaySource(str(tmp_path / "s"), "emg")
+    src.connect()
+    src.read()
+    src.disconnect()
+    clock[0] += 60.0
+    assert src.read() == (None, None)  # the acquire thread, before the reconnect is done
+    src.connect()
+    data, _ = src.read()
+    src.disconnect()
+    np.testing.assert_array_equal(data, recorded[:64])

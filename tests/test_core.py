@@ -3,6 +3,7 @@
 import ctypes
 import json
 import shutil
+import sys
 import threading
 import time
 import zipfile
@@ -598,3 +599,17 @@ def test_failed_display_query_does_not_start_native_gui(startup, monkeypatch):
 
     assert events == []
     assert not app._running
+
+
+@pytest.mark.parametrize(("before", "during"), [(0.005, 0.001), (0.0005, 0.0005)])
+def test_a_running_app_switches_threads_after_a_millisecond(monkeypatch, before, during):
+    """A shorter turn that the program chose itself stays."""
+    default, seen = sys.getswitchinterval(), []
+    app = App("switch-interval")
+    monkeypatch.setattr(app, "_headless_loop", lambda: seen.append(sys.getswitchinterval()))
+    try:
+        sys.setswitchinterval(before)
+        app.run(mode="headless")
+    finally:
+        sys.setswitchinterval(default)
+    assert seen == [pytest.approx(during)]

@@ -267,3 +267,41 @@ def test_sending_after_stop_does_not_raise():
     outlet = LSLOutlet(name="test_after_stop", n_channels=3, hz=32.0)
     outlet.stop()
     outlet._send(np.zeros(3, dtype=np.float32))  # must be a no-op, not a traceback
+
+
+def test_no_older_value_is_sent_after_a_flush():
+    """Stop pushes rest and flushes it. A send already waiting for its device used to finish
+    afterwards, which left the device on the old command."""
+    entered, go_on, sent = threading.Event(), threading.Event(), []
+    flushing = threading.Event()
+
+    class Slow(Outlet):
+        def flush(self):
+            flushing.set()
+            super().flush()
+
+        def _send(self, data):
+            if data[0] == 1.0 and not entered.is_set():
+                entered.set()
+                go_on.wait(5.0)
+            sent.append(float(data[0]))
+
+    out = Slow(hz=50)
+    out.push(np.array([1.0]))
+    assert entered.wait(5.0)
+
+    def stop():
+        out.push(np.array([0.0]))
+        out.flush()
+        out.stop()
+
+    stopping = threading.Thread(target=stop)
+    stopping.start()
+    assert flushing.wait(5.0)
+    stopping.join(0.1)  # long enough to overtake the waiting send, if it can
+    go_on.set()
+    stopping.join(5.0)
+    out._thread.join(5.0)
+    assert not stopping.is_alive() and not out._thread.is_alive()
+    assert sent[0] == 1.0
+    assert set(sent[1:]) == {0.0}

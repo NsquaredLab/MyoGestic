@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import sys
+import threading
 import time
 from typing import Annotated
 
@@ -60,12 +61,11 @@ def _read_mode(inlet: StreamInlet | None, n_classes: int, mode_idx: int) -> int:
         return mode_idx
     try:
         data, ts = inlet.pull_chunk(timeout=0.0)
-    except Exception:
+        if ts is None or len(ts) == 0:
+            return mode_idx
+        idx = int(round(float(np.asarray(data)[-1, 0])))
+    except Exception:  # a lost stream, or a sample that is no number
         return mode_idx
-    if ts is None or len(ts) == 0:
-        return mode_idx
-    raw = float(np.asarray(data)[-1, 0])
-    idx = int(round(raw))
     return max(0, min(n_classes - 1, idx))
 
 
@@ -80,19 +80,18 @@ def _read_bitmask(inlet: StreamInlet | None, n_dofs: int, mask: int) -> int:
         return mask
     try:
         data, ts = inlet.pull_chunk(timeout=0.0)
-    except Exception:
+        if ts is None or len(ts) == 0:
+            return mask
+        value = int(round(float(np.asarray(data)[-1, 0])))
+    except Exception:  # a lost stream, or a sample that is no number
         return mask
-    if ts is None or len(ts) == 0:
-        return mask
-    raw = float(np.asarray(data)[-1, 0])
-    return max(0, int(round(raw))) & ((1 << n_dofs) - 1)
+    return max(0, value) & ((1 << n_dofs) - 1)
 
 
 DEFAULT_CONTROL_STREAM = "EMG_Control"
 
 
-#: How often to look for the control stream while it is absent. Not every tick: the
-#: resolve blocks for its timeout, and a tick is only `chunk_size / fs` long.
+#: How often to look for the control stream while it is absent.
 _CONTROL_PROBE_EVERY_S = 1.0
 
 
@@ -213,33 +212,33 @@ def main(
     print(f"Listening for control on '{control_stream_name}' (sample value = {mode_label})")
     print("Generating rest signal...")
 
-    rng = np.random.default_rng()
-    next_probe = 0.0
-    deadline = time.perf_counter()
-    try:
-        while True:
-            t0 = time.perf_counter()
+    stopped = threading.Event()
 
-            if inlet is None and t0 >= next_probe:
-                # Once a second, not once a tick. `resolve_streams` blocks for its whole
-                # timeout when nothing answers, and a tick is `chunk_size / fs` — 15.6 ms
-                # at 32/2048. Probing every tick spent 100 ms of a 15.6 ms budget, so a
-                # generator whose control stream was never published ran at 15% rate:
-                # 320 Hz of a nominal 2048, which looks like a broken viewer rather than
-                # a starved producer.
-                next_probe = t0 + _CONTROL_PROBE_EVERY_S
+    def find_control() -> None:
+        """Look for the control stream on a thread of its own: the search blocks, and a tick
+        is only `chunk_size / fs` long."""
+        nonlocal inlet
+        while not stopped.is_set():
+            try:
                 streams = resolve_streams(timeout=0.05, name=control_stream_name)
                 if streams:
                     inlet = StreamInlet(streams[0])
                     print(f"Connected to control stream '{control_stream_name}'")
+                    return
+            except Exception as e:
+                print(f"Control stream '{control_stream_name}' failed: {e}", file=sys.stderr)
+            stopped.wait(_CONTROL_PROBE_EVERY_S)
+
+    rng = np.random.default_rng()
+    finder = threading.Thread(target=find_control, name="find-control", daemon=True)
+    finder.start()
+    deadline = time.perf_counter()
+    try:
+        while True:
+            if multi_dof:
+                mask = _read_bitmask(inlet, n_dofs, mask)
             else:
-                try:
-                    if multi_dof:
-                        mask = _read_bitmask(inlet, n_dofs, mask)
-                    else:
-                        mode_idx = _read_mode(inlet, n_classes, mode_idx)
-                except Exception:
-                    inlet = None
+                mode_idx = _read_mode(inlet, n_classes, mode_idx)
 
             noise = rng.standard_normal((chunk_size, n_channels)).astype(np.float32)
             if multi_dof:
@@ -278,6 +277,9 @@ def main(
 
     except KeyboardInterrupt:
         print("EMG generator stopped")
+    finally:
+        stopped.set()
+        finder.join(timeout=1.0)
 
 
 if __name__ == "__main__":

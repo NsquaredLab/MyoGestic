@@ -55,6 +55,8 @@ The libraries below move computation and I/O into native code or onto the GPU.
 - ImGui / ImPlot are C++; the render thread spends its time in C++ frame building.
 - OpenCV, used by `WebCamBridge`, releases the GIL in `cv2.VideoCapture.read`.
 
+A thread that does stay in Python code, such as a long loop in a callback, keeps its turn for up to 5 ms by default, and a prediction needs several turns. `App.run` shortens a turn to 1 ms for the whole process ([`sys.setswitchinterval`](https://docs.python.org/3/library/sys.html#sys.setswitchinterval)), so predictions keep their rate beside it. A shorter interval you set yourself stays.
+
 Python passes buffers between threads. Computation runs in GIL-released code, allowing parallel work on multi-core machines.
 
 <a id="synchronisation"></a>
