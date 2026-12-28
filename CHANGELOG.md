@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Pipeline` predicts at `predict_hz` on average. Each late wake-up of the predict thread used to lengthen that period, so `predict_hz=50` gave about 43 predictions a second on macOS. A late prediction is not followed by another at once, and the periods lost to a slow one are dropped.
 - `Outlet` sends at `hz` on average, for the same reason: `hz=50` gave about 42 sends a second on macOS, and `hz=100` about 83. An output that moves a device by a fixed step per send now moves it at the speed its `hz` implies, which on macOS is faster than before.
+- Predictions and sends are evenly spaced on macOS: a wait typically ends within half a millisecond of its time when the app is idle, where it used to end up to 10 ms late.
 - The crown in the MyoGestic logo and app icon no longer shows thin dark lines where its pieces meet (down its middle and along the band), most visible on dark backgrounds. The crown is not redrawn: only those seams change.
 
 ## [2.8.0] - 2026-12-10

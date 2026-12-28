@@ -91,3 +91,24 @@ def test_a_numpy_rate_keeps_the_pause(paced):
     """float32 cannot hold a clock reading to the millisecond after days of uptime."""
     starts = _starts(paced(50, cast=np.float32))
     assert np.diff(starts) == pytest.approx([10.0] * 49, abs=0.01)
+
+
+@pytest.mark.parametrize(("share", "cap"), [(1 / 4, 0.005), (1 / 2, 0.010)])
+def test_steps_are_even_when_sleeps_wake_late(monkeypatch, share, cap):
+    """What macOS does to every sleep, at the two levels it gives an app in use. It moves an
+    app from one to the other on its own. One sleep per step was late by 5 or 10 ms here."""
+    clock, starts = [600_000.0], []
+
+    def sleep(seconds):
+        clock[0] += seconds + min(share * seconds, cap)
+
+    def step():
+        starts.append((clock[0] - 600_000.0) * 1000)
+        clock[0] += 0.001
+        return 0.030
+
+    fake = SimpleNamespace(perf_counter=lambda: clock[0], sleep=sleep)
+    monkeypatch.setattr("myogestic._pacing.time", fake)
+    monkeypatch.setattr("myogestic._pacing._FIRST_SLEEP", 2 / 3)  # on every platform, here
+    run_paced(step, lambda: len(starts) < 20)
+    assert starts == pytest.approx([31.0 * i for i in range(20)], abs=0.6)
