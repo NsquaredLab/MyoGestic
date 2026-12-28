@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Outlet` sends at `hz` on average, for the same reason: `hz=50` gave about 42 sends a second on macOS, and `hz=100` about 83. An output that moves a device by a fixed step per send now moves it at the speed its `hz` implies, which on macOS is faster than before.
 - Predictions and sends are evenly spaced on macOS: a wait typically ends within half a millisecond of its time when the app is idle, where it used to end up to 10 ms late.
 - An app stays usable beside a thread that is busy in Python code: `App.run` sets Python's thread switch interval to 1 ms. At the default of 5 ms, an app with a `SignalViewer` fell from 50 to 31 predictions and from 60 to 5 frames a second on macOS; it now keeps 50 predictions and about 20 frames. A shorter interval that the program set itself stays.
+- `ReplaySource` replays at the recorded rate. It dropped the part of a sample left over at each read, so a 500 Hz recording played at about 400 Hz and a 2048 Hz one at about 1800 Hz. The recorded timestamps were right. Looping back to the start costs no playback time any more, and reconnecting no longer replays the time spent disconnected as one chunk.
 - The crown in the MyoGestic logo and app icon no longer shows thin dark lines where its pieces meet (down its middle and along the band), most visible on dark backgrounds. The crown is not redrawn: only those seams change.
 
 ## [2.8.0] - 2026-12-10

@@ -40,9 +40,9 @@ class ReplaySource:
     def __init__(self, session_path: str, stream_name: str, speed: float = 1.0):
         self._path = Path(session_path)
         self._stream_name = stream_name
-        self._speed = speed
+        self._speed = float(speed)  # a NumPy float32 would round the clock in `read`
         self._pos = 0
-        self._last_read_time: float | None = None
+        self._last_read_time: float | None = None  # None until the first read
         self._chunk_size = 64
         self._session: Session | None = None
 
@@ -68,6 +68,7 @@ class ReplaySource:
         self._ts = sess.ts_stores[self._stream_name]
         info = sess.stream_info(self._stream_name)
         self._fs = info.fs
+        self._last_read_time = None
         return info
 
     def read(self) -> tuple[np.ndarray | None, np.ndarray | None]:
@@ -77,24 +78,28 @@ class ReplaySource:
         to the start of the recording once the end is reached.
         """
         now = time.perf_counter()
-        if self._last_read_time is not None:
-            elapsed = (now - self._last_read_time) * self._speed
-            samples_due = int(elapsed * self._fs)
-            if samples_due < 1:
-                return None, None
+        session, last = self._session, self._last_read_time
+        rate = self._fs * self._speed
+        if last is None:
+            owed = float(self._chunk_size)
         else:
-            samples_due = self._chunk_size
-
-        self._last_read_time = now
+            # A second's worth at most: the replay pauses in a longer stall. Two samples at
+            # least, for a stream slower than that.
+            owed = min((now - last) * rate, max(rate, 2.0))
         total = self._data.shape[0]
-        end = min(self._pos + samples_due, total)
-        if self._pos >= end:
-            self._pos = 0  # loop
+        if session is None or owed < 1 or total == 0:
             return None, None
 
-        data = np.array(self._data[self._pos : end])
-        ts = np.array(self._ts[self._pos : end])
+        start = self._pos if self._pos < total else 0  # loop
+        end = min(start + int(owed), total)
+        data = np.array(self._data[start:end])
+        ts = np.array(self._ts[start:end])
+        if self._session is not session:  # reconnected on another thread meanwhile
+            return None, None
         self._pos = end
+        # What was owed and not returned, down to a part of a sample, counts towards the next
+        # read. The first chunk is extra.
+        self._last_read_time = now if last is None else now - (owed - len(data)) / rate
         return data, ts
 
     def disconnect(self) -> None:
