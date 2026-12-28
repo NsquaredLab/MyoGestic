@@ -2,8 +2,10 @@
 
 import threading
 import time
+from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from mne_lsl.lsl import StreamInlet, resolve_streams
 
 from myogestic.outputs import Outlet
@@ -51,6 +53,34 @@ def test_output_send_loop_runs_at_hz():
     assert count <= 20, f"Expected <=20 sends in 200ms at 50Hz, got {count}"
 
     out.stop()
+
+
+def test_output_keeps_hz_when_sleep_wakes_late(monkeypatch):
+    """A late wake-up must not lengthen every period: macOS wakes 2 to 3 ms late, which turned
+    `hz=100` into 83 sends a second. `test_pacing.py` covers the gaps between sends."""
+    clock = [0.0]
+    starts: list[float] = []
+
+    def late_sleep(seconds: float) -> None:
+        clock[0] += seconds + 0.003
+
+    fake_time = SimpleNamespace(perf_counter=lambda: clock[0], sleep=late_sleep)
+    monkeypatch.setattr("myogestic.outputs.outlet.time", fake_time)
+    monkeypatch.setattr("myogestic._pacing.time", fake_time)
+
+    class Paced(Outlet):
+        def _send(self, data):
+            starts.append(clock[0])
+            clock[0] += 0.001
+            if len(starts) == 101:
+                self._running = False
+
+    out = Paced(hz=100)
+    out.push(np.zeros(1))
+    out._thread.join(timeout=5.0)
+    assert not out._thread.is_alive()
+    assert len(starts) == 101
+    assert (starts[-1] - starts[0]) / 100 == pytest.approx(0.01, abs=0.0001)
 
 
 def test_output_push_overwrites():
