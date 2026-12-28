@@ -28,6 +28,7 @@ def paced(monkeypatch):
 
         def step():
             i, start = len(steps), clock[0]
+            assert i < n, "stepped after running() was false"
             clock[0] += work.get(i, default_work) / 1000
             steps.append((start, clock[0]))
             length = period(i) if callable(period) else period
@@ -60,7 +61,8 @@ def test_one_very_late_wake_up_is_not_made_up_for_at_once(paced):
     """A step right after another reads the same input again, and a device may miss it."""
     steps = paced(6, late={0: 9.5})
     assert min(_rests(steps)) >= 5.0 - 1e-6
-    assert max(np.diff(_starts(steps)[1:])) <= 10.0 + 1e-6
+    # One shorter period, then the usual ones: the lateness is not carried along.
+    assert np.diff(_starts(steps)[2:]) == pytest.approx([10.0] * 3, abs=1e-3)
 
 
 def test_a_late_step_that_also_ran_long_still_rests_until_its_period_ends(paced):
