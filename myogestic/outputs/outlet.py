@@ -92,6 +92,8 @@ class Outlet:
         self._latest: np.ndarray | None = None
         self._hz = hz
         self._running = True
+        # One send at a time, so a flush cannot be followed by an older value.
+        self._send_lock = threading.Lock()
         # Dedup key per (exception class name, str(exception)).
         self._seen_send_errors: set[tuple[str, str]] = set()
         if _IS_BROWSER:
@@ -121,20 +123,21 @@ class Outlet:
         primitive differs at the call site.
         """
         t_start = time.perf_counter()
-        if self._latest is not None:
-            try:
-                self._send(self._latest)
-            except Exception as e:
-                # Never crash the send loop.
-                key = (type(e).__name__, str(e))
-                if key not in self._seen_send_errors:
-                    self._seen_send_errors.add(key)
-                    log.warning(
-                        "%s.send failed: %s: %s",
-                        type(self).__name__,
-                        type(e).__name__,
-                        e,
-                    )
+        with self._send_lock:
+            if self._latest is not None:
+                try:
+                    self._send(self._latest)
+                except Exception as e:
+                    # Never crash the send loop.
+                    key = (type(e).__name__, str(e))
+                    if key not in self._seen_send_errors:
+                        self._seen_send_errors.add(key)
+                        log.warning(
+                            "%s.send failed: %s: %s",
+                            type(self).__name__,
+                            type(e).__name__,
+                            e,
+                        )
         elapsed = time.perf_counter() - t_start
         return max(0.0, (1.0 / self._hz) - elapsed)
 
@@ -161,7 +164,8 @@ class Outlet:
         "release everything" frame - must flush rather than push.
 
         Errors are swallowed and logged exactly as on a normal tick, and a flush
-        before the first [`push`][] does nothing.
+        before the first [`push`][] does nothing. It waits for a send already under way, so
+        that one's older value is not written after this one.
         """
         self._send_step()
 
