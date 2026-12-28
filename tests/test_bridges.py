@@ -9,6 +9,11 @@ import logging
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import zarr
 
 from myogestic.bridges import base
 from myogestic.bridges.base import Bridge
@@ -152,3 +157,75 @@ def test_a_chatty_child_is_not_wedged_by_an_undrained_pipe(tmp_path):
         bridge.stop()
     assert not bridge.alive
     assert bridge.status == "stopped"
+
+
+@pytest.fixture
+def record_webcam(monkeypatch, tmp_path):
+    """Run the webcam bridge on a camera of ``rate`` frames a second and a clock of its own.
+
+    Returns the number of each frame it stored and the seconds from that frame to its stamp.
+    """
+    import mne_lsl.lsl
+
+    from myogestic.bridges import webcam
+
+    def run(rate, *, fps, n_frames=240):
+        clock, stamps = [0.0], []
+
+        def sleep(seconds):  # wakes late, as on macOS
+            clock[0] += seconds + min(seconds / 4, 0.005)
+
+        class Camera:
+            def __init__(self, device):
+                self.i = 0
+
+            def isOpened(self):  # noqa: N802 - OpenCV's name
+                return True
+
+            def read(self):  # the oldest frame not read yet, once there is one
+                if self.i == n_frames:
+                    raise KeyboardInterrupt
+                clock[0] = max(clock[0], self.i / rate)
+                self.i += 1
+                return True, np.full((4, 6, 3), self.i - 1, np.uint8)
+
+            def release(self):
+                pass
+
+        class Outlet:
+            def __init__(self, info):
+                clock[0] += 0.1  # the first frames queue up while the bridge starts
+
+            def push_sample(self, x, timestamp=0.0):
+                assert isinstance(x, np.ndarray)  # what the real one insists on
+                assert timestamp == x[0]
+                stamps.append(float(x[0]))
+                clock[0] += 0.002  # storing a frame takes time too
+
+        fake = SimpleNamespace(perf_counter=lambda: clock[0], sleep=sleep)
+        monkeypatch.setattr(webcam, "time", fake, raising=False)
+        monkeypatch.setitem(sys.modules, "cv2", SimpleNamespace(VideoCapture=Camera))
+        monkeypatch.setattr(mne_lsl.lsl, "StreamOutlet", Outlet)
+        monkeypatch.setattr(mne_lsl.lsl, "local_clock", lambda: clock[0])
+        webcam.main(zarr=str(tmp_path / "video.zarr"), lsl_name="WebcamBridgeTest", fps=fps)
+        stored = zarr.open(str(tmp_path / "video.zarr"), mode="r")[:, 0, 0, 0].astype(int)
+        return stored, np.array(stamps) - stored / rate
+
+    return run
+
+
+def test_the_webcam_bridge_stamps_each_frame_as_it_arrives(record_webcam):
+    """Sleeping between reads let old frames queue up in the driver: they were stamped up to
+    145 ms late on macOS, and 7% were lost. It also crashed on its first stamp, a list."""
+    stored, late = record_webcam(30, fps=30.0)
+    np.testing.assert_array_equal(stored[-230:], range(10, 240))
+    assert late[-230:].max() < 0.001
+
+
+@pytest.mark.parametrize(("rate", "fps"), [(60, 30.0), (50, 30.0), (36, 30.0), (30, 24.0)])
+def test_the_webcam_bridge_thins_out_a_faster_camera(record_webcam, rate, fps):
+    stored, late = record_webcam(rate, fps=fps)
+    recorded_for = 240 / rate - 0.1  # it opens for 0.1 s first
+    assert len(stored) / recorded_for == pytest.approx(fps, rel=0.02)
+    assert np.diff(stored / rate + late)[0] > 0.75 / fps  # no burst at the start
+    assert late[-100:].max() < 0.001

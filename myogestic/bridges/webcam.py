@@ -12,7 +12,6 @@ Usage (subprocess, normally launched by ``WebCamBridge``):
 from __future__ import annotations
 
 import sys
-import time
 from typing import Annotated
 
 import numpy as np
@@ -112,29 +111,30 @@ def main(
     lsl_info = StreamInfo(lsl_name, "Clock", 1, fps, "float64", "")
     outlet = StreamOutlet(lsl_info)
 
+    # A camera faster than `fps` is thinned out to it: a frame is kept once it is due, or up to
+    # a quarter of a period early, so one that runs at `fps` loses no frame to jitter.
     interval = 1.0 / fps
+    due = float("-inf")
     print(f"Webcam bridge started: device={device}, {w}x{h}, {fps} fps")
 
     try:
         while True:
-            t_start = time.perf_counter()
-
+            # Waits for the next frame, and that is the only pacing: with a sleep as well, old
+            # frames queue up in the driver and are stamped long after they were taken.
             ret, frame = cap.read()
             if not ret:
                 continue
 
             ts = local_clock()
+            if ts < due - interval / 4:
+                continue
+            due = (due if due > ts - interval else ts) + interval
 
             # Append frame to zarr
             store.append(frame[np.newaxis])  # type: ignore
 
             # Publish timestamp on LSL
-            outlet.push_sample([ts])  # type: ignore
-
-            elapsed = time.perf_counter() - t_start
-            sleep_time = interval - elapsed
-            if sleep_time > 0:
-                time.sleep(sleep_time)
+            outlet.push_sample(np.array([ts]), timestamp=ts)
 
     except KeyboardInterrupt:
         pass
