@@ -19,6 +19,8 @@ import time
 
 import numpy as np
 
+from myogestic._pacing import run_paced
+
 log = logging.getLogger("myogestic.outputs")
 
 # Pyodide reports sys.platform == "emscripten" and forbids OS threads.
@@ -65,9 +67,11 @@ class Outlet:
     Parameters
     ----------
     hz
-        Send rate of the daemon thread in Hz. Default 50. Tune to
-        match your destination's appetite - LSL subscribers handle
-        high rates well, a serial UART or a gRPC server may not.
+        Send rate of the daemon thread in Hz, kept on average: after a late
+        send the next one follows sooner, though a quick send is always
+        followed by at least half a period of rest. Default 50. Tune to match
+        your destination's appetite - LSL subscribers handle high rates well,
+        a serial UART or a gRPC server may not.
 
     Examples
     --------
@@ -136,10 +140,7 @@ class Outlet:
 
     def _send_loop(self) -> None:
         """Daemon-thread variant."""
-        while self._running:
-            delay = self._send_step()
-            if delay > 0:
-                time.sleep(delay)
+        run_paced(self._send_step, lambda: self._running)
 
     def _send(self, data: np.ndarray) -> None:
         """Transport-specific write. Override in subclass.
