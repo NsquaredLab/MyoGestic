@@ -778,6 +778,11 @@ class App:
 
         log.info("run() - streams=%s mode=%s", list(self.ctx.streams), mode)
 
+        # A thread busy in Python keeps the others waiting this long at each turn, 5 ms by
+        # default. A prediction takes several turns and a frame many: beside such a thread an
+        # app fell from 50 to 31 predictions and from 60 to 5 frames a second.
+        sys.setswitchinterval(min(sys.getswitchinterval(), 0.001))
+
         from myogestic._browser import IS_BROWSER
 
         try:
