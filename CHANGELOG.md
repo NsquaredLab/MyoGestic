@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `Pipeline` predicts at `predict_hz` on average. Each late wake-up of the predict thread used to lengthen that period, so `predict_hz=50` gave about 43 predictions a second on macOS. A prediction that takes longer than the period still drops the lost ones instead of catching up in a burst.
+- `Pipeline` predicts at `predict_hz` on average. Each late wake-up of the predict thread used to lengthen that period, so `predict_hz=50` gave about 43 predictions a second on macOS. A late prediction is not followed by another at once, and the periods lost to a slow one are dropped.
 - The crown in the MyoGestic logo and app icon no longer shows thin dark lines where its pieces meet (down its middle and along the band), most visible on dark backgrounds. The crown is not redrawn: only those seams change.
 
 ## [2.8.0] - 2026-12-10

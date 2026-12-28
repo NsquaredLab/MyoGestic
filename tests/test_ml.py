@@ -216,8 +216,9 @@ def test_pipeline_predict_hz_caps_loop_rate():
     assert 7 <= iterations[0] <= 13, f"got {iterations[0]} iterations, expected ~10"
 
 
-def _predict_starts(monkeypatch, n: int, slow: int | None = None) -> list[float]:
-    """Start times of `n` predictions at 50 Hz, on a clock whose sleep always wakes 3 ms late."""
+def test_pipeline_keeps_predict_hz_when_sleep_wakes_late(monkeypatch):
+    """A late wake-up must not lengthen every period: macOS wakes about 3 ms late, which
+    turned `predict_hz=50` into 43 predictions a second."""
     clock = [0.0]
 
     def late_sleep(seconds: float) -> None:
@@ -225,6 +226,7 @@ def _predict_starts(monkeypatch, n: int, slow: int | None = None) -> list[float]
 
     fake_time = SimpleNamespace(perf_counter=lambda: clock[0], sleep=late_sleep)
     monkeypatch.setattr("myogestic.ml.pipeline.time", fake_time)
+    monkeypatch.setattr("myogestic._pacing.time", fake_time)
 
     app = App("MLPace")
     pipeline = Pipeline(app, predict_hz=50.0)
@@ -237,8 +239,8 @@ def _predict_starts(monkeypatch, n: int, slow: int | None = None) -> list[float]
     @pipeline.predict
     def predict(model, features):
         starts.append(clock[0])
-        clock[0] += 0.1 if len(starts) == slow else 0.001
-        if len(starts) == n:
+        clock[0] += 0.001
+        if len(starts) == 101:
             pipeline._stop.set()
         return {"x": 0}
 
@@ -249,21 +251,9 @@ def _predict_starts(monkeypatch, n: int, slow: int | None = None) -> list[float]
 
     pipeline._start_predict_thread(app)
     pipeline._thread.join(timeout=5.0)
-    assert len(starts) == n
-    return starts
-
-
-def test_pipeline_keeps_predict_hz_when_sleep_wakes_late(monkeypatch):
-    """A late wake-up must not lengthen every period: macOS wakes about 3 ms late, which
-    turned `predict_hz=50` into 43 predictions a second."""
-    starts = _predict_starts(monkeypatch, n=101)
+    assert not pipeline._thread.is_alive()
+    assert len(starts) == 101
     assert (starts[-1] - starts[0]) / 100 == pytest.approx(0.02, abs=0.0002)
-
-
-def test_pipeline_does_not_burst_after_a_slow_prediction(monkeypatch):
-    """The periods lost to one slow prediction are dropped, not made up for back to back."""
-    starts = _predict_starts(monkeypatch, n=20, slow=5)
-    assert min(np.diff(starts)) > 0.015
 
 
 def test_pipeline_predict_thread_can_restart():

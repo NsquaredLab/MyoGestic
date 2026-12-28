@@ -48,6 +48,7 @@ from weakref import WeakKeyDictionary
 
 import numpy as np
 
+from myogestic._pacing import run_paced
 from myogestic.contracts import TrainingData
 from myogestic.core import RECORDABLE_STATES, AppState
 from myogestic.session import model_path
@@ -510,17 +511,7 @@ class Pipeline:
             return
 
         def _loop() -> None:
-            # Sleep until a deadline, not for what is left of this period: a sleep that wakes
-            # late (about 3 ms on macOS) would otherwise lengthen every period.
-            deadline = time.perf_counter()
-            while not self._stop.is_set():
-                started = time.perf_counter()
-                delay = self._predict_step(app)
-                now = time.perf_counter()
-                # A step that overruns drops the lost periods instead of catching up in a burst.
-                deadline = max(now, deadline + (now - started) + delay)
-                if deadline > now:
-                    time.sleep(deadline - now)
+            run_paced(lambda: self._predict_step(app), lambda: not self._stop.is_set())
 
         self._thread = threading.Thread(target=_loop, daemon=True, name="myogestic.ml.predict")
         self._thread.start()
