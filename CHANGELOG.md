@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ReplaySource` replays at the recorded rate. It dropped the part of a sample left over at each read, so a 500 Hz recording played at about 400 Hz and a 2048 Hz one at about 1800 Hz. The recorded timestamps were right. Looping back to the start costs no playback time any more, and reconnecting no longer replays the time spent disconnected as one chunk.
 - In the browser, a step keeps its rate when it falls between two frames: at 60 frames a second, `predict_hz=50` gave 30 predictions a second.
 - The webcam bridge works again: it stopped with an error on its first frame. It also no longer sleeps between frames, which let them queue up in the camera driver and be stamped late, and it thins out a camera faster than `--fps`.
+- The EMG generator keeps its rate while it looks for a control stream. The search held up the signal and cost 4% of the samples at 2048 Hz.
 - The crown in the MyoGestic logo and app icon no longer shows thin dark lines where its pieces meet (down its middle and along the band), most visible on dark backgrounds. The crown is not redrawn: only those seams change.
 
 ## [2.8.0] - 2026-12-10
