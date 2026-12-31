@@ -21,6 +21,7 @@ different producers, possibly at different rates.
 from __future__ import annotations
 
 import logging
+import time
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
@@ -61,8 +62,15 @@ def _build_version(tag: str) -> tuple[int, ...] | None:
         return None
 
 
-def _retire(outlet: Outlet, rest: float) -> None:
-    """Rest a stream, make sure that lands, and take it off the network.
+#: How long the rest values get to arrive before their streams close. liblsl sends in the
+#: background and has no call that waits for it: an outlet that goes takes along whatever is
+#: still under way, and a consumer that polls, as the Virtual Hand does at 60 Hz, loses what it
+#: has not read yet. 10 ms were enough on one computer; the rest is margin for a network.
+_REST_ARRIVES_S = 0.1
+
+
+def _retire(outlets: Mapping[str, Outlet], rests: Mapping[str, float]) -> None:
+    """Rest these streams, let that arrive, and take them off the network.
 
     Every path that gives up on an outlet comes through here. Dropping the reference is
     not enough and is not a smaller version of this: liblsl keeps a stream discoverable
@@ -72,16 +80,31 @@ def _retire(outlet: Outlet, rest: float) -> None:
 
     The rest value is pushed *and flushed* before the stop, for the same reason shutdown
     does: the send loop is paced, so a pushed-only sample would sit unsent while the
-    outlet went away, leaving the hand at the last value anybody commanded.
+    outlet went away, leaving the hand at the last value anybody commanded. Then comes one
+    wait for all of them, see `_REST_ARRIVES_S`.
 
-    ``finally``, because an outlet that cannot be rested is exactly the one that must
-    still be released — a dead LSL outlet is still a discoverable stream.
+    An outlet that cannot be rested is exactly the one that must still be released — a dead
+    LSL outlet is still a discoverable stream. So each is rested and stopped on its own, and
+    the first failure is raised once they are all down.
     """
-    try:
-        outlet.push(_sample(rest))
-        outlet.flush()
-    finally:
-        outlet.stop()
+    failures: list[Exception] = []
+    for address, outlet in outlets.items():
+        try:
+            outlet.push(_sample(rests.get(address, 0.0)))
+            outlet.flush()
+        except Exception as exc:  # noqa: BLE001 - every outlet must still be released
+            failures.append(exc)
+    if outlets:
+        time.sleep(_REST_ARRIVES_S)
+    for outlet in outlets.values():
+        try:
+            outlet.stop()
+        except Exception as exc:  # noqa: BLE001 - every outlet must still be released
+            failures.append(exc)
+    if failures:
+        # The first, not a group: this is what the caller used to get, and a teardown
+        # error is read for "which outlet was dead", not enumerated.
+        raise failures[0]
 
 
 class RemoteTarget:
@@ -121,7 +144,7 @@ class RemoteTarget:
 
     On shutdown every stream's declared rest is pushed *and flushed*: the send loop is
     paced, so a pushed-only value would sit unsent while the process exits, leaving the
-    hand at its last commanded pose.
+    hand at its last commanded pose. The streams close 0.1 s later, so that it arrives.
 
     Examples
     --------
@@ -139,6 +162,7 @@ class RemoteTarget:
 
     __slots__ = (
         "_client",
+        "_controls",
         "_discrete",
         "_dofs",
         "_interface",
@@ -160,6 +184,8 @@ class RemoteTarget:
         #: What streams are built from. Never None: every outlet is this target's own.
         self._interface = interface
         self._client = client
+        #: The configuration last bound, kept whole for a forced re-negotiation.
+        self._controls: ControlSet | None = None
         #: The configuration still awaiting a reachable remote target, or None once settled.
         self._pending: ControlSet | None = None
         self._dofs: tuple[Continuous, ...] = ()
@@ -215,6 +241,7 @@ class RemoteTarget:
         """
         self._routed = ()
         self._discrete = ()
+        self._controls = None
         self._pending = None
         self._negotiated = False
         if not controls.dofs:
@@ -230,6 +257,7 @@ class RemoteTarget:
                 "comes from the remote target's manifest, so without one there is nothing "
                 "to drive against. Pass client=virtual_hand().control_client()."
             )
+        self._controls = controls
         if self._negotiate(controls):
             return
         # Silent — decide nothing, and let `negotiate` settle it. A remote target too old to
@@ -267,13 +295,11 @@ class RemoteTarget:
             Whatever an outlet raises when the rest values that settle a negotiation are
             pushed onto a dead one — the same reason `bind` can, and the same remedy.
         """
-        if force and self._pending is None:
-            # Re-arm from whatever is currently bound, so a caller does not have to
+        if force and self._controls is not None:
+            # Re-arm from whatever was last bound, so a caller does not have to
             # remember the ControlSet to re-negotiate it.
-            rebuilt = self._rebound()
-            if rebuilt is not None:
-                self._pending = rebuilt
-                self._negotiated = False
+            self._pending = self._controls
+            self._negotiated = False
         controls = self._pending
         if controls is None:
             return self._negotiated
@@ -423,9 +449,7 @@ class RemoteTarget:
         value to leave a departing stream at. Not the *DOF's* rest, which by definition
         no longer exists for an address this configuration has stopped driving.
         """
-        for address, outlet in list(self._outlets.items()):
-            if address not in addresses:
-                _retire(outlet, rests.get(address, 0.0))
+        _retire({a: o for a, o in self._outlets.items() if a not in addresses}, rests)
         # Assigned before the loop rather than after it, so a `stream_outlet` that raises
         # partway leaves every outlet built so far reachable from `self`. `_negotiate`'s
         # handler is what releases them; a local dict would have hidden them from it and
@@ -479,15 +503,6 @@ class RemoteTarget:
             {dof.name: (TargetRef(dof.name),) for dof in controls.continuous},
             set(controls.dofs),
         )
-
-    def _rebound(self) -> ControlSet | None:
-        """The configuration currently bound, for a forced re-negotiation."""
-        from myogestic._controls_core import ControlSet
-
-        dofs: dict = {d.name: d for d in self._dofs}
-        if not dofs:
-            return None
-        return ControlSet(dofs=dofs)
 
     def send(self, values: Mapping[str, float | str], changed: Mapping[str, str]) -> None:
         """Encode one sample per driven control for the negotiated contract.
@@ -603,16 +618,7 @@ class RemoteTarget:
         rests = self._sample_values({dof.name: dof.rest for dof in self._dofs})
         outlets, self._outlets = self._outlets, {}
         self._routed = ()
-        failures: list[Exception] = []
-        for address, outlet in outlets.items():
-            try:
-                _retire(outlet, rests.get(address, 0.0))
-            except Exception as exc:  # noqa: BLE001 - every outlet must still be released
-                failures.append(exc)
-        if failures:
-            # The first, not a group: this is what the caller used to get, and a teardown
-            # error is read for "which outlet was dead", not enumerated.
-            raise failures[0]
+        _retire(outlets, rests)
 
 
 __all__ = ["RemoteTarget"]

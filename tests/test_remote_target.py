@@ -22,7 +22,10 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 import types
+import uuid
+from contextlib import suppress
 
 import numpy as np
 import pytest
@@ -319,6 +322,48 @@ def test_stop_rests_every_stream_flushes_it_and_takes_it_off_the_network():
         assert outlet.last == 0.0
         assert outlet.flushes == 1
         assert outlet.stops == 1, "nothing else can release these — the target built them"
+
+
+def test_the_rest_value_arrives_before_the_stream_closes():
+    """Over real LSL: a stream that closes at once usually takes its last value with it.
+
+    Usually, so it is asked five times. One stream at a time, because liblsl without a
+    configuration of its own lists only one stream per program on some computers.
+    """
+    from mne_lsl.lsl import StreamInlet, resolve_streams
+
+    from myogestic.outputs import LSLOutlet
+
+    def last_value_read() -> float:
+        run = f"rest-{uuid.uuid4().hex[:8]}"
+
+        class Interface:
+            def stream_outlet(self, name, *, n_channels=None):
+                return LSLOutlet(run, n_channels, hz=32, source_id=run)
+
+        target = RemoteTarget(client=_client(), interface=Interface())
+        target.bind(_controls("index.flexion"))
+        target.send({"index.flexion": 1.0}, {})
+        inlet = StreamInlet(resolve_streams(timeout=10.0, name=run)[0], recover=False)
+        inlet.open_stream(timeout=5.0)
+        got: list[float] = []
+
+        def read(seconds, until=None):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end and (until is None or until not in got):
+                with suppress(Exception):  # the stream has closed
+                    got.extend(float(sample[0]) for sample in inlet.pull_chunk(timeout=0.0)[0])
+                time.sleep(1 / 60)  # as often as the Virtual Hand reads
+
+        read(5.0, until=1.0)
+        assert got[-1] == 1.0
+        stopping = threading.Thread(target=target.stop)
+        stopping.start()
+        read(0.5)
+        stopping.join()
+        return got[-1]
+
+    assert [last_value_read() for _ in range(5)] == [0.0] * 5
 
 
 def test_stop_releases_every_outlet_even_when_one_of_them_is_dead():
@@ -1005,6 +1050,32 @@ def _owned(dofs, **kwargs):
     """`_routed_target` without the resolved set — every target owns its streams now."""
     target, interface, _ = _routed_target(dofs, **kwargs)
     return target, interface
+
+
+@pytest.mark.parametrize("own_names", [True, False])
+def test_force_keeps_the_whole_configuration(own_names):
+    """A second handshake for the same map: its own names, its weights and its held states."""
+    from myogestic.controls import load_control_map, resolve
+
+    index, gesture = "vhi.prediction.index", "vhi.control.gesture"
+    if own_names:
+        fist, grip = "fist", "grip"
+        dofs = {fist: {"target": index, "weight": 0.5}, grip: gesture}
+        controls = resolve(load_control_map({"dofs": dofs}), MANIFEST)
+    else:
+        fist, grip = index, gesture
+        controls = build_controls({fist: "continuous", grip: ["Rest", "Fist"]})
+    client, interface = ManifestClient(), FakeInterface()
+    target = RemoteTarget(client=client, interface=interface)
+    target.bind(controls)
+
+    def drive():
+        target.send({fist: 1.0, grip: "Fist"}, {grip: "Fist"})
+        return target.claims, interface.live[index].last, client.sent.pop()
+
+    before = drive()
+    assert target.negotiate(force=True) is True
+    assert drive() == before
 
 
 def test_an_alias_lands_on_the_stream_named_for_the_address_it_points_at():
