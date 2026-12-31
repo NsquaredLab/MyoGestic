@@ -1052,6 +1052,32 @@ def _owned(dofs, **kwargs):
     return target, interface
 
 
+@pytest.mark.parametrize("own_names", [True, False])
+def test_force_keeps_the_whole_configuration(own_names):
+    """A second handshake for the same map: its own names, its weights and its held states."""
+    from myogestic.controls import load_control_map, resolve
+
+    index, gesture = "vhi.prediction.index", "vhi.control.gesture"
+    if own_names:
+        fist, grip = "fist", "grip"
+        dofs = {fist: {"target": index, "weight": 0.5}, grip: gesture}
+        controls = resolve(load_control_map({"dofs": dofs}), MANIFEST)
+    else:
+        fist, grip = index, gesture
+        controls = build_controls({fist: "continuous", grip: ["Rest", "Fist"]})
+    client, interface = ManifestClient(), FakeInterface()
+    target = RemoteTarget(client=client, interface=interface)
+    target.bind(controls)
+
+    def drive():
+        target.send({fist: 1.0, grip: "Fist"}, {grip: "Fist"})
+        return target.claims, interface.live[index].last, client.sent.pop()
+
+    before = drive()
+    assert target.negotiate(force=True) is True
+    assert drive() == before
+
+
 def test_an_alias_lands_on_the_stream_named_for_the_address_it_points_at():
     """Not on a channel of a shared frame — on a stream of that control's own name."""
     target, interface, _ = _routed_target({"my_index": "vhi.prediction.index"})

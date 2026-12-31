@@ -162,6 +162,7 @@ class RemoteTarget:
 
     __slots__ = (
         "_client",
+        "_controls",
         "_discrete",
         "_dofs",
         "_interface",
@@ -183,6 +184,8 @@ class RemoteTarget:
         #: What streams are built from. Never None: every outlet is this target's own.
         self._interface = interface
         self._client = client
+        #: The configuration last bound, kept whole for a forced re-negotiation.
+        self._controls: ControlSet | None = None
         #: The configuration still awaiting a reachable remote target, or None once settled.
         self._pending: ControlSet | None = None
         self._dofs: tuple[Continuous, ...] = ()
@@ -238,6 +241,7 @@ class RemoteTarget:
         """
         self._routed = ()
         self._discrete = ()
+        self._controls = None
         self._pending = None
         self._negotiated = False
         if not controls.dofs:
@@ -253,6 +257,7 @@ class RemoteTarget:
                 "comes from the remote target's manifest, so without one there is nothing "
                 "to drive against. Pass client=virtual_hand().control_client()."
             )
+        self._controls = controls
         if self._negotiate(controls):
             return
         # Silent — decide nothing, and let `negotiate` settle it. A remote target too old to
@@ -290,13 +295,11 @@ class RemoteTarget:
             Whatever an outlet raises when the rest values that settle a negotiation are
             pushed onto a dead one — the same reason `bind` can, and the same remedy.
         """
-        if force and self._pending is None:
-            # Re-arm from whatever is currently bound, so a caller does not have to
+        if force and self._controls is not None:
+            # Re-arm from whatever was last bound, so a caller does not have to
             # remember the ControlSet to re-negotiate it.
-            rebuilt = self._rebound()
-            if rebuilt is not None:
-                self._pending = rebuilt
-                self._negotiated = False
+            self._pending = self._controls
+            self._negotiated = False
         controls = self._pending
         if controls is None:
             return self._negotiated
@@ -500,15 +503,6 @@ class RemoteTarget:
             {dof.name: (TargetRef(dof.name),) for dof in controls.continuous},
             set(controls.dofs),
         )
-
-    def _rebound(self) -> ControlSet | None:
-        """The configuration currently bound, for a forced re-negotiation."""
-        from myogestic._controls_core import ControlSet
-
-        dofs: dict = {d.name: d for d in self._dofs}
-        if not dofs:
-            return None
-        return ControlSet(dofs=dofs)
 
     def send(self, values: Mapping[str, float | str], changed: Mapping[str, str]) -> None:
         """Encode one sample per driven control for the negotiated contract.
