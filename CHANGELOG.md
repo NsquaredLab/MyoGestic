@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-31
+
 ### Fixed
 
 - The hand goes to rest when an app stops. `ControlBus.stop()` and `RemoteTarget.stop()` closed each stream right after sending its rest value, and the value was usually lost with the stream, so the predicted hand kept its last pose. The streams now close 0.1 s after the rest values are sent.
