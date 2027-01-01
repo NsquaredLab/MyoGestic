@@ -49,15 +49,64 @@
   }
   #loader {
     position: fixed; inset: 0; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 16px;
+    align-items: center; justify-content: center; gap: 24px;
     background: #0d1117; color: #c9d1d9; font-size: 14px;
   }
-  #loader::before {
-    content: ""; width: 48px; height: 48px;
-    border: 5px solid #21262d; border-top-color: #58a6ff;
-    border-radius: 50%; animation: spin 1s linear infinite;
+  #loader p { margin: 0; }
+
+  /* The app icon, drawn on its 16 x 16 grid. Each block does what it stands
+     for: the signal runs, every finished stage is one recorded take, the four
+     takes join into the model, and the play button opens the app.
+     Starting the app freezes the page for a second or more, so everything
+     here moves with translate, rotate or scale on an HTML element. The browser
+     keeps those going while the page is frozen. */
+  #logo {
+    --c: 9px; --blue: #4c86b8; --violet: #8a5fb5; --gold: #e89848; --navy: #2b3261; --white: #eceff7;
+    position: relative; width: calc(16 * var(--c)); height: calc(16 * var(--c));
+    border-radius: calc(3.58 * var(--c)); overflow: hidden;
   }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  #logo > div { position: absolute; top: calc(8 * var(--c)); bottom: 0; overflow: hidden; }
+  #logo > .signal { inset: 0 0 auto; height: calc(8 * var(--c)); background: var(--blue); }
+  #logo > .record { left: 0; width: calc(5 * var(--c)); background: var(--navy); --ink: var(--gold); --left: 6; }
+  #logo > .train { left: calc(5 * var(--c)); width: calc(6 * var(--c)); background: var(--gold); --ink: var(--navy); --left: 1; }
+  #logo > .drive { left: calc(11 * var(--c)); width: calc(5 * var(--c)); background: var(--violet); }
+
+  .signal div { width: 300%; height: 100%; animation: signal 3.2s linear infinite; }
+  .signal svg { display: block; width: 100%; height: 100%; fill: var(--white); }
+  @keyframes signal { to { translate: calc(-32 * var(--c)) 0; } }
+  .record b {
+    position: absolute; left: calc(0.5 * var(--c)); top: calc(2 * var(--c));
+    width: calc(4 * var(--c)); height: calc(4 * var(--c)); border-radius: 50%; background: var(--gold);
+  }
+  .drive b { position: absolute; inset: 0; background: var(--white); clip-path: polygon(0 0, 100% 50%, 0 100%); transform-origin: 33% 50%; }
+
+  /* Both lower-left blocks hold the same four takes at the same place, so a
+     take leaves the record button in gold and arrives in navy. --x and --y are
+     the way from its place in the square back to the button. */
+  .takes { position: absolute; left: calc(var(--left) * var(--c)); top: calc(2 * var(--c)); width: calc(4 * var(--c)); height: calc(4 * var(--c)); }
+  .takes i {
+    position: absolute; width: 50%; height: 50%; background: var(--ink);
+    translate: calc(var(--x) * var(--c)) calc(var(--y) * var(--c)); scale: 0.72;
+    transition: translate 0.45s cubic-bezier(0.3, 0, 0.2, 1), scale 0.5s 0.45s ease-in-out;
+  }
+  .record i { border-radius: 50%; }
+  .takes i:nth-child(1) { left: 0; top: 0; --x: -4.5; --y: 1; transform-origin: 33% 33%; }
+  .takes i:nth-child(2) { left: 50%; top: 0; --x: -6.5; --y: 1; transform-origin: 67% 33%; }
+  .takes i:nth-child(3) { left: 0; top: 50%; --x: -4.5; --y: -1; transform-origin: 33% 67%; }
+  .takes i:nth-child(4) { left: 50%; top: 50%; --x: -6.5; --y: -1; transform-origin: 67% 67%; }
+  .takes i.in { translate: 0 0; }
+  .train .takes { transition: rotate 0.5s 0.45s ease-in-out; }
+  .trained .takes i { scale: 1; }
+  .trained .train .takes { rotate: 90deg; }
+
+  /* The app already runs and takes clicks while the loader fades. */
+  #loader.open { opacity: 0; pointer-events: none; transition: opacity 0.25s ease-in; }
+  .open .drive b { scale: 0.7; transition: scale 0.12s ease-out; }
+  #loader.failed { background: #5a1f1f; }
+  .failed .signal div { animation: none; }
+  @media (prefers-reduced-motion: reduce) {
+    #loader, #loader * { animation: none !important; transition: none !important; }
+  }
 
   /* app.py reserves the last 80 px of the bare header row for this link. */
   #back-to-docs {
@@ -81,15 +130,41 @@
 </style>
 
 <a id="back-to-docs" href="../">&larr;&nbsp;Docs</a>
-<div id="loader">Loading Pyodide...</div>
+<div id="loader">
+  <div id="logo" aria-hidden="true">
+    <div class="signal"><div><svg viewBox="0 0 3072 512"><path d="M0 256
+      a128 128 0 0 1 256 0 a128 128 0 0 0 256 0 a128 128 0 0 1 256 0 a128 128 0 0 0 256 0
+      a128 30 0 0 1 256 0 a128 22 0 0 0 256 0 a128 34 0 0 1 256 0 a128 64 0 0 0 256 0
+      a128 128 0 0 1 256 0 a128 128 0 0 0 256 0 a128 128 0 0 1 256 0 a128 128 0 0 0 256 0 Z"/></svg></div></div>
+    <div class="record"><div class="takes"><i></i><i></i><i></i><i></i></div><b></b></div>
+    <div class="train"><div class="takes"><i></i><i></i><i></i><i></i></div></div>
+    <div class="drive"><b></b></div>
+  </div>
+  <p role="status">Loading Python…</p>
+</div>
 <canvas id="canvas" tabindex="0"></canvas>
 
 <script>
   const loaderEl = document.getElementById("loader");
-  const setStatus = m => loaderEl.textContent = m;
-  const hideLoader = () => loaderEl.remove();
+  const setStatus = m => loaderEl.querySelector("p").textContent = m;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let takes = 0;
+  const addTake = () => {
+    takes += 1;
+    loaderEl.querySelectorAll(`i:nth-child(${takes})`).forEach(take => take.classList.add("in"));
+    if (!calm) loaderEl.querySelector(".record b").animate({ scale: [1, 0.75, 1] }, 300);
+  };
+  // Lets the browser draw once. A background tab draws nothing, so there the timer goes on.
+  const drawn = () => new Promise(done => {
+    requestAnimationFrame(() => setTimeout(done));
+    setTimeout(done, 100);
+  });
+  const hideLoader = () => {
+    loaderEl.classList.add("open");
+    setTimeout(() => loaderEl.remove(), calm ? 0 : 250);
+  };
   const showError = e => {
-    loaderEl.style.background = "#5a1f1f";
+    loaderEl.classList.add("failed");
     setStatus("Error: " + (e?.message || e));
     console.error(e);
   };
@@ -169,25 +244,26 @@
     const canvas = document.getElementById("canvas");
     canvas.addEventListener('contextmenu', e => e.preventDefault());
 
-    setStatus("Loading Pyodide...");
+    setStatus("Loading Python…");
     const pyodide = await loadPyodide();
     pyodide.canvas.setCanvas2D(canvas);
     pyodide._api._skip_unwind_fatal_error = true;
 
-    setStatus("Loading micropip...");
     await pyodide.loadPackage("micropip");
     const micropip = pyodide.pyimport("micropip");
 
-    setStatus("Installing imgui-bundle (~5 MB)...");
+    addTake();
+    setStatus("Loading the interface…");
     await micropip.install(IMGUI_BUNDLE_WHL);
 
-    setStatus("Installing pure-Python dependencies...");
+    addTake();
+    setStatus("Loading the packages…");
     await micropip.install(PURE_PY_DEPS);
 
-    setStatus("Writing browser shims for mne_lsl and tsdownsample...");
+    addTake();
+    setStatus("Loading MyoGestic…");
     await installShims(pyodide);
 
-    setStatus("Installing MyoGestic without dependencies...");
     // Resolve the actual wheel filename from the CI-written manifest;
     // pyproject.toml's version drives the filename so we can't
     // hardcode it. Cache-bust the manifest fetch so version bumps
@@ -203,12 +279,14 @@
     // mne-lsl / tsdownsample (we shim those) and a macOS-marker dep.
     await micropip.install.callKwargs(wheelUrl, { deps: false });
 
-    setStatus("Loading playground app...");
     // Cache-bust app.py too so iteration is reload-and-go. The wheel
     // already has a ts= query; this keeps the Python script aligned.
     const appCode = await fetchText("./app.py?ts=" + Date.now());
 
-    setStatus("Starting app...");
+    addTake();
+    loaderEl.classList.add("trained");
+    setStatus("Starting the Playground…");
+    await drawn();  // the next line freezes the page until the app runs
     try {
       pyodide.runPython(appCode);
     } catch (e) {
