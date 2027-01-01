@@ -20,7 +20,7 @@ def logo_image(monkeypatch):
     """Use the shipped PNG geometry without needing an OpenGL texture backend."""
     asset = _ROOT / "myogestic/assets/myogestic_logo_line.png"
     width, height = struct.unpack(">II", asset.read_bytes()[16:24])
-    assert (width, height) == (519, 128)
+    assert (width, height) == (546, 128)
     loaded, drawn = [], []
 
     def load(name):
@@ -52,8 +52,18 @@ def test_line_logo_has_fixed_height_and_natural_aspect(imgui_frame, monkeypatch,
     assert loaded == ["myogestic_logo_line.png"]
     lo, hi = drawn[0]
     assert lo == pytest.approx(origins[0])
-    assert hi[0] - lo[0] == pytest.approx(ui_px(26) * 519 / 128)
+    assert hi[0] - lo[0] == pytest.approx(ui_px(26) * 546 / 128)
     assert hi[1] - lo[1] == pytest.approx(ui_px(26))
+
+
+@pytest.mark.parametrize("name", ["myogestic_logo.png", "myogestic_logo_line.png"])
+def test_logo_keeps_clear_of_the_texture_edge(name):
+    """The renderer repeats a texture, so ink on one edge shows as a line on the opposite one."""
+    from PIL import Image
+
+    alpha = Image.open(_ROOT / "myogestic/assets" / name).convert("RGBA").getchannel("A")
+    left, top, right, bottom = alpha.getbbox()
+    assert min(left, top, alpha.width - right, alpha.height - bottom) >= 1
 
 
 def test_default_logo_keeps_fit_to_cell_behaviour(imgui_frame, logo_image):
@@ -62,7 +72,7 @@ def test_default_logo_keeps_fit_to_cell_behaviour(imgui_frame, logo_image):
     assert loaded == ["myogestic_logo.png"]
     lo, hi = drawn[0]
     assert hi[0] - lo[0] == pytest.approx(240)
-    assert hi[1] - lo[1] == pytest.approx(240 * 540 / 800)
+    assert hi[1] - lo[1] == pytest.approx(240 * 641 / 800)
 
 
 @pytest.mark.parametrize("variant", ["stacked", "line"])

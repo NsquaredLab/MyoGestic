@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- MyoGestic has a new app icon, in the Dock, the taskbar and the title bar and on the website. Each block stands for a part of the app: the wave is the signal, and the circle, the square and the triangle are Record, Train and Drive. In dark mode, the macOS Dock and the website show a version made for dark backgrounds. The wordmark with the crown stays as it is.
+- MyoGestic has a new app icon, in the Dock, the taskbar and the title bar and on the website. Each block stands for a part of the app: the wave is the signal, and the circle, the square and the triangle are Record, Train and Drive. In dark mode, the macOS Dock and the website show a version made for dark backgrounds.
+- The MyoGestic logo is redrawn to match the icon: every letter is a block, the bar of the G is the play triangle, the square is the dot of the i, and the O wears a crown in the same style. It replaces the old logo in the app header, in `AppLogo`, in the README and on the website. `AppLogo` takes the same arguments; at the same width, the stacked logo is a little taller than before.
 
 ## [2.9.1] - 2026-12-31
 
