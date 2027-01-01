@@ -141,7 +141,9 @@ for (const width of [390, 768]) {
         await page.evaluate(() => document.fonts.ready);
         const canvas = page.locator('[data-signal-field]');
         await expect(canvas).toHaveCount(1);
-        const field = await canvas.boundingBox();
+        // The page swaps the canvas when WebGL is slow or lost; measured in that moment, it has no box.
+        let field = await canvas.boundingBox();
+        await expect.poll(async () => field ??= await canvas.boundingBox()).not.toBeNull();
         const panels = await page.locator('[data-panels]').boundingBox();
         const hero = await page.locator('.home-hero').boundingBox();
         const scrim = await page.locator('.hero-scrim').boundingBox();

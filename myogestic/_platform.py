@@ -41,7 +41,8 @@ def _try_set_macos_dock_icon() -> None:
     macOS uses ``app_settings/icon_macos.png`` with Apple's 824 px tile centred
     on a 1024 px canvas, leaving transparent space for its shadow. The full-bleed
     window icon looks oversized in the Dock, but remains a fallback when the
-    macOS asset is missing.
+    macOS asset is missing. In dark mode it is ``icon_macos_dark.png``, chosen
+    once at start, like the theme.
 
     Why we need this at all: macOS bans changing the Dock icon at runtime
     without going through ``NSApplication.setApplicationIconImage_``; GLFW's
@@ -72,7 +73,11 @@ def _try_set_macos_dock_icon() -> None:
     except ImportError:
         print("[myogestic] dock icon: pyobjc-framework-Cocoa not installed", file=sys.stderr)
         return
-    icon_path = Path(_assets_folder()) / "app_settings" / "icon_macos.png"
+    from myogestic._theme import _is_mac_dark
+
+    icon_path = Path(_assets_folder()) / "app_settings" / "icon_macos_dark.png"
+    if not _is_mac_dark() or not icon_path.exists():
+        icon_path = icon_path.with_name("icon_macos.png")
     if not icon_path.exists():
         icon_path = icon_path.with_name("icon.png")
     if not icon_path.exists():
