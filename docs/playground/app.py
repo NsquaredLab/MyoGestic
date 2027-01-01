@@ -306,9 +306,9 @@ def ui(ctx):
     ]
     with layout["header"]:
         _panel("header")
-        # The HTML Docs link occupies this row's rightmost 80 px. Give the real
+        # The HTML Docs link occupies this row's rightmost 72 px. Give the real
         # AppHeader the rest so its navigation can compact normally on phones.
-        width = imgui.get_content_region_avail().x - ui_px(80)
+        width = imgui.get_content_region_avail().x - ui_px(72)
         header.show_state = imgui.get_window_size().x >= ui_px(1100)
         imgui.begin_child(
             "header-content",

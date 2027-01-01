@@ -42,10 +42,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
             const current = (await state(page)).step;
             // The real AppHeader compacts inactive phone steps to their number/check.
             const phoneTargets: Record<string, number[]> = {
-                Connect: [180, 230, 248, 266],
-                Record: [166, 207, 247, 265],
-                Train: [166, 184, 223, 265],
-                Predict: [166, 184, 202, 244],
+                Connect: [192, 234, 253, 272],
+                Record: [171, 214, 254, 274],
+                Train: [171, 197, 236, 272],
+                Predict: [171, 192, 213, 252],
             };
             await page.mouse.click(phone ? phoneTargets[current][index] : [275, 384, 484, 582][index], 42);
             await expect.poll(async () => (await state(page)).step).toBe(['Connect', 'Record', 'Train', 'Predict'][index]);
