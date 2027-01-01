@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/NsquaredLab/MyoGestic/main/docs/images/logo-dark.webp">
-    <img src="https://raw.githubusercontent.com/NsquaredLab/MyoGestic/main/docs/images/logo.webp" alt="MyoGestic" width="480">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/NsquaredLab/MyoGestic/main/docs/images/logo-stacked-dark.webp">
+    <img src="https://raw.githubusercontent.com/NsquaredLab/MyoGestic/main/docs/images/logo-stacked.webp" alt="MyoGestic" width="330">
   </picture>
 </p>
 
