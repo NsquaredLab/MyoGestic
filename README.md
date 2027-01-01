@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/NsquaredLab/MyoGestic/main/myogestic/assets/myogestic_logo.png" alt="MyoGestic" width="300">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/NsquaredLab/MyoGestic/main/docs/images/logo-dark.webp">
+    <img src="https://raw.githubusercontent.com/NsquaredLab/MyoGestic/main/docs/images/logo.webp" alt="MyoGestic" width="480">
+  </picture>
 </p>
 
 <h3 align="center">Real-time biosignal experiment GUI builder</h3>
